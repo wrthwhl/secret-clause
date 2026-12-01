@@ -89,6 +89,14 @@
       transition: background 0.15s, color 0.15s, border-color 0.15s;
     }
     .check-link:hover { background: var(--surface); color: var(--fg); border-color: var(--fg); }
+    .link-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+    .link-row .check-link { text-align: center; font-size: 0.82rem; }
+    @media (max-width: 420px) { .link-row { grid-template-columns: 1fr; } }
+
+    .text-btn { background: none; border: none; padding: 0; font: inherit; font-size: 0.8rem; color: var(--muted); cursor: pointer; text-decoration: underline; }
+    .text-btn:hover { color: var(--fg); }
+    .text-btn:disabled { opacity: 0.5; cursor: default; text-decoration: none; }
+    .row-links { display: flex; justify-content: space-between; }
   </style>
 </head>
 <body>
@@ -101,6 +109,7 @@
   </div>
 
   <div class="card">
+   <div id="formStep">
     <div class="card-title" style="margin-bottom: 1.25rem;" data-i18n="home_title"></div>
 
     <div class="form-stack">
@@ -114,6 +123,13 @@
         <label for="ownerName" data-i18n="home_your_name"></label>
         <input type="text" id="ownerName" data-i18n-ph="home_your_name_ph" placeholder="" maxlength="40" autocomplete="given-name">
       </div>
+
+      <div class="field" id="ownerPhoneField">
+        <label for="ownerPhone" data-i18n="home_your_phone"></label>
+        <input type="tel" id="ownerPhone" data-i18n-ph="check_phone_ph" placeholder="" autocomplete="tel" style="margin-bottom:0">
+        <span style="font-size:0.75rem;color:var(--muted)" data-i18n="home_your_phone_hint"></span>
+      </div>
+      <p id="ownerLinked" style="display:none;font-size:0.8rem;color:var(--green)"></p>
 
       <div class="field">
         <label data-i18n="home_who_joins"></label>
@@ -133,12 +149,13 @@
         </div>
       </div>
 
-      <div class="field">
+      <div class="field" id="passField">
         <label for="creationSecret" data-i18n="home_passphrase"></label>
         <div class="input-icon-wrap">
           <span class="input-prefix">🔑</span>
           <input type="password" id="creationSecret" data-i18n-ph="home_passphrase_ph" placeholder="" autocomplete="off">
         </div>
+        <span style="font-size:0.75rem;color:var(--muted)" data-i18n="home_passphrase_hint"></span>
       </div>
 
       <label class="test-toggle" for="isTest">
@@ -150,52 +167,152 @@
       <div id="msg"></div>
 
     </div>
+   </div>
+
+   <div id="codeStep" hidden>
+    <div class="card-title" style="margin-bottom: 0.5rem;" data-i18n="home_code_title"></div>
+    <p style="font-size:0.85rem;color:var(--muted);margin-bottom:1rem" id="codeHint"></p>
+    <div class="form-stack">
+      <div class="field">
+        <label for="ownerCode" data-i18n="check_code_label"></label>
+        <input type="text" id="ownerCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" style="margin-bottom:0">
+      </div>
+      <button class="btn btn-primary" id="verifyBtn" onclick="verifyAndCreate()" data-i18n="home_verify_create"></button>
+      <div id="codeMsg"></div>
+      <div class="row-links">
+        <button class="text-btn" onclick="backToForm()" data-i18n="home_code_back"></button>
+        <button class="text-btn" id="resendBtn" onclick="resendCode()" data-i18n="code_resend"></button>
+      </div>
+    </div>
+   </div>
   </div>
 
-  <a href="/check" class="check-link" data-i18n="home_participant_link"></a>
+  <div class="link-row">
+    <a href="/check" class="check-link" data-i18n="home_participant_link"></a>
+    <a href="/my-draws" class="check-link" data-i18n="home_my_draws_link"></a>
+  </div>
 
 </div>
 
 <script src="/i18n.js"></script>
 <script>
-  async function create() {
-    const btn = document.getElementById('createBtn');
-    const msg = document.getElementById('msg');
-    const name = document.getElementById('drawName').value.trim();
-    const owner = document.getElementById('ownerName').value.trim();
-    const isTest = document.getElementById('isTest').checked;
-    const inviteMode = document.querySelector('input[name="inviteMode"]:checked').value;
-    const creationSecret = document.getElementById('creationSecret').value;
+  let loggedInPhone = null;
+  let pending = null; // form values waiting on phone verification
 
-    if (!name || !owner) {
-      msg.className = 'msg msg-error';
-      msg.textContent = t('home_fill_both');
+  const $ = (id) => document.getElementById(id);
+  function showMsg(id, kind, text) { $(id).className = `msg msg-${kind}`; $(id).textContent = text; }
+
+  fetch('/api/my-draws').then(r => r.ok ? r.json() : null).then(data => {
+    if (!data) return;
+    loggedInPhone = data.phone;
+    $('ownerPhoneField').style.display = 'none';
+    $('ownerLinked').textContent = t('home_linked_to').replace('{phone}', data.phone);
+    $('ownerLinked').style.display = '';
+    // Organisers who already own a draw were admitted by the passphrase once.
+    if (data.draws.length) $('passField').style.display = 'none';
+  }).catch(() => {});
+
+  async function postJson(url, body) {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error);
+    return data;
+  }
+
+  function readForm() {
+    return {
+      name: $('drawName').value.trim(),
+      ownerName: $('ownerName').value.trim(),
+      phone: $('ownerPhone').value.trim(),
+      isTest: $('isTest').checked,
+      inviteMode: document.querySelector('input[name="inviteMode"]:checked').value,
+      creationSecret: $('creationSecret').value,
+    };
+  }
+
+  async function create() {
+    const btn = $('createBtn');
+    const form = readForm();
+    if (!form.name || !form.ownerName) return showMsg('msg', 'error', t('home_fill_both'));
+
+    btn.disabled = true;
+    $('msg').textContent = '';
+
+    if (form.phone && !loggedInPhone) {
+      btn.innerHTML = `<span class="spinner"></span> ${t('check_sending')}`;
+      try {
+        await postJson('/api/owner/otp/request', { phone: form.phone, creationSecret: form.creationSecret, forCreate: true });
+        pending = form;
+        $('codeHint').textContent = t('home_code_hint').replace('{phone}', form.phone);
+        $('formStep').hidden = true;
+        $('codeStep').hidden = false;
+        $('ownerCode').value = '';
+        $('codeMsg').textContent = '';
+        $('ownerCode').focus();
+      } catch (err) {
+        showMsg('msg', 'error', err.message);
+      }
+      btn.disabled = false;
+      btn.textContent = t('home_create');
       return;
     }
 
-    btn.disabled = true;
-    btn.innerHTML = `<span class="spinner"></span> ${t('home_creating')}`;
-    msg.textContent = '';
+    await submitDraw(form, 'msg', btn, 'home_create');
+  }
 
+  async function verifyAndCreate() {
+    const btn = $('verifyBtn');
+    const code = $('ownerCode').value.trim();
+    if (!code) return showMsg('codeMsg', 'error', t('check_enter_code'));
+    btn.disabled = true;
+    btn.innerHTML = `<span class="spinner"></span> ${t('check_verifying')}`;
     try {
-      const r = await fetch('/api/draws', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, ownerName: owner, isTest, inviteMode, creationSecret }),
-      });
-      const data = await r.json();
-      if (!r.ok) throw new Error(data.error);
+      await postJson('/api/owner/otp/verify', { phone: pending.phone, code });
+      loggedInPhone = pending.phone;
+    } catch (err) {
+      showMsg('codeMsg', 'error', err.message);
+      btn.disabled = false;
+      btn.textContent = t('home_verify_create');
+      return;
+    }
+    await submitDraw(pending, 'codeMsg', btn, 'home_verify_create');
+  }
+
+  async function submitDraw(form, msgId, btn, btnKey) {
+    btn.innerHTML = `<span class="spinner"></span> ${t('home_creating')}`;
+    try {
+      const { phone, ...body } = form;
+      const data = await postJson('/api/draws', body);
       try { localStorage.setItem('sc_admin_url', data.adminUrl); } catch {}
       window.location.href = data.adminUrl;
     } catch (err) {
-      msg.className = 'msg msg-error';
-      msg.textContent = err.message;
+      showMsg(msgId, 'error', err.message);
       btn.disabled = false;
-      btn.textContent = t('home_create');
+      btn.textContent = t(btnKey);
     }
   }
 
-  document.addEventListener('keydown', e => { if (e.key === 'Enter') create(); });
+  function backToForm() {
+    $('codeStep').hidden = true;
+    $('formStep').hidden = false;
+  }
+
+  async function resendCode() {
+    const btn = $('resendBtn');
+    btn.disabled = true;
+    try {
+      await postJson('/api/owner/otp/request', { phone: pending.phone, creationSecret: pending.creationSecret, forCreate: true });
+      showMsg('codeMsg', 'success', t('code_resent'));
+    } catch (err) {
+      showMsg('codeMsg', 'error', err.message);
+    }
+    setTimeout(() => { btn.disabled = false; }, 30000);
+  }
+
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || e.target.tagName === 'BUTTON') return;
+    if (!$('codeStep').hidden) verifyAndCreate(); else create();
+  });
 </script>
 </body>
 </html>

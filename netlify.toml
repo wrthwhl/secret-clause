@@ -16,6 +16,11 @@
   status = 200
 
 [[redirects]]
+  from = "/my-draws"
+  to = "/my-draws.html"
+  status = 200
+
+[[redirects]]
   from = "/join/*"
   to = "/join.html"
   status = 200

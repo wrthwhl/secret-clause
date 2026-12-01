@@ -57,22 +57,58 @@ export async function initDb() {
       used_at        TEXT    DEFAULT NULL,
       created_at     TEXT    NOT NULL DEFAULT (datetime('now'))
     );
+
+    CREATE TABLE IF NOT EXISTS sms_log (
+      id             INTEGER PRIMARY KEY AUTOINCREMENT,
+      participant_id INTEGER NOT NULL REFERENCES participants(id),
+      event          TEXT    NOT NULL,
+      status         TEXT    NOT NULL DEFAULT 'sent',
+      sent_at        TEXT    NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS owner_otps (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      phone      TEXT NOT NULL,
+      code       TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      attempts   INTEGER NOT NULL DEFAULT 0,
+      used_at    TEXT DEFAULT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS owner_sessions (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      phone      TEXT NOT NULL,
+      token      TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
   `);
 
   // Migrations for existing databases
   const migrations = [
     `ALTER TABLE draws ADD COLUMN invite_mode TEXT NOT NULL DEFAULT 'relaxed'`,
+    `ALTER TABLE draws ADD COLUMN owner_phone TEXT DEFAULT NULL`,
     `ALTER TABLE participants ADD COLUMN invite_token TEXT`,
     `ALTER TABLE participants ADD COLUMN status TEXT NOT NULL DEFAULT 'confirmed'`,
     `ALTER TABLE participants ADD COLUMN token_expires_at TEXT NOT NULL DEFAULT (datetime('now', '+1 year'))`,
+    `ALTER TABLE sms_log ADD COLUMN status TEXT NOT NULL DEFAULT 'sent'`,
   ];
   for (const sql of migrations) {
     try { await db.execute(sql); } catch {}
   }
+
+  // Housekeeping: login codes are useless after 10 minutes, owner sessions after 28 days.
+  try {
+    await db.batch([
+      "DELETE FROM owner_otps WHERE created_at < datetime('now', '-1 day')",
+      "DELETE FROM otps WHERE created_at < datetime('now', '-1 day')",
+      "DELETE FROM owner_sessions WHERE created_at < datetime('now', '-28 days')",
+    ], 'write');
+  } catch {}
 }
 
-// Dec 31 23:59:59 of the draw's creation year
 export function tokenExpiry() {
-  const year = new Date().getFullYear();
-  return new Date(year, 11, 31, 23, 59, 59).toISOString();
+  const d = new Date();
+  d.setFullYear(d.getFullYear() + 1);
+  return d.toISOString();
 }

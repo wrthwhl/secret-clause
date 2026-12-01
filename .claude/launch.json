@@ -6,6 +6,18 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "dev"],
       "port": 3000
+    },
+    {
+      "name": "secret-clause-sandbox",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "TURSO_DATABASE_URL=", "TURSO_AUTH_TOKEN=", "CREATION_SECRET=",
+        "TWILIO_ACCOUNT_SID=ACfake", "TWILIO_AUTH_TOKEN=fake", "TWILIO_PHONE_NUMBER=+15000000000",
+        "DB_PATH=./data/sandbox.db",
+        "BASE_URL=http://localhost:3000", "DEV_LOG_OTP=1",
+        "node", "src/index.js"
+      ],
+      "port": 3000
     }
   ]
 }

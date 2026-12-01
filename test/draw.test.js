@@ -1,0 +1,66 @@
+import { describe, it, expect } from 'vitest';
+import { drawAssignments } from '../src/draw.js';
+
+const p = (n) => Array.from({ length: n }, (_, i) => ({ id: i + 1 }));
+
+describe('drawAssignments', () => {
+  it('no participant gives to themselves (100 runs)', () => {
+    for (let i = 0; i < 100; i++) {
+      const result = drawAssignments(p(5));
+      expect(result).not.toBeNull();
+      for (const { giverId, receiverId } of result) {
+        expect(giverId).not.toBe(receiverId);
+      }
+    }
+  });
+
+  it('every id appears exactly once as giver and once as receiver', () => {
+    const participants = p(6);
+    const result = drawAssignments(participants);
+    expect(result).not.toBeNull();
+    expect(result.map(r => r.giverId).sort((a, b) => a - b))
+      .toEqual(participants.map(p => p.id).sort((a, b) => a - b));
+    expect(result.map(r => r.receiverId).sort((a, b) => a - b))
+      .toEqual(participants.map(p => p.id).sort((a, b) => a - b));
+  });
+
+  it('works with the minimum of 2 participants', () => {
+    const result = drawAssignments(p(2));
+    expect(result).not.toBeNull();
+    expect(result[0].giverId).not.toBe(result[0].receiverId);
+  });
+
+  it('works with 10 participants', () => {
+    const result = drawAssignments(p(10));
+    expect(result).not.toBeNull();
+    expect(result).toHaveLength(10);
+  });
+
+  it('respects exclusions (50 runs)', () => {
+    for (let i = 0; i < 50; i++) {
+      const result = drawAssignments(p(5), [{ a: 1, b: 2 }]);
+      expect(result).not.toBeNull();
+      for (const { giverId, receiverId } of result) {
+        expect(giverId === 1 && receiverId === 2).toBe(false);
+        expect(giverId === 2 && receiverId === 1).toBe(false);
+      }
+    }
+  });
+
+  it('returns null when no valid draw exists (2 participants, mutually excluded)', () => {
+    // With 2 people and both directions blocked, it's impossible
+    const result = drawAssignments(p(2), [{ a: 1, b: 2 }]);
+    expect(result).toBeNull();
+  });
+
+  it('returns null when every possible assignment is excluded', () => {
+    // 3 participants, block everything → impossible
+    const exclusions = [
+      { a: 1, b: 2 }, { a: 1, b: 3 },
+      { a: 2, b: 1 }, { a: 2, b: 3 },
+      { a: 3, b: 1 }, { a: 3, b: 2 },
+    ];
+    const result = drawAssignments(p(3), exclusions);
+    expect(result).toBeNull();
+  });
+});

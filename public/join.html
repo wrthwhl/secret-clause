@@ -26,11 +26,19 @@
 
     if (data.invite_mode === 'strict') {
       document.getElementById('mainCard').innerHTML = `
-        <div style="text-align:center;padding:0.5rem 0">
+        <div style="text-align:center;padding:0.5rem 0 1rem">
           <div style="font-size:2rem;margin-bottom:0.75rem">🔒</div>
           <p style="font-family:'Playfair Display',serif;font-size:1.1rem">${esc(data.name)}</p>
           <p style="color:var(--muted);font-size:0.875rem;margin-top:0.5rem">${th('join_strict', {owner: data.owner_name})}</p>
-        </div>`;
+        </div>
+        <div class="divider"></div>
+        <p style="font-size:0.875rem;color:var(--muted);margin-bottom:0.75rem">${t('join_check_invite_heading')}</p>
+        <label for="checkPhone">${t('join_phone')}</label>
+        <input type="tel" id="checkPhone" placeholder="${t('join_phone_ph')}" autocomplete="tel">
+        <button class="btn btn-ghost" id="checkBtn" onclick="checkInvite()">${t('join_check_invite_btn')}</button>
+        <div id="checkMsg"></div>
+      `;
+      document.getElementById('checkPhone').addEventListener('keydown', e => { if (e.key === 'Enter') checkInvite(); });
       return;
     }
 
@@ -98,6 +106,40 @@
       msg.textContent = err.message;
       btn.disabled = false;
       btn.textContent = t('join_btn');
+    }
+  }
+
+  async function checkInvite() {
+    const phone = document.getElementById('checkPhone')?.value.trim();
+    const msg = document.getElementById('checkMsg');
+    const btn = document.getElementById('checkBtn');
+    if (!phone) { msg.className = 'msg msg-error'; msg.textContent = t('check_enter_phone'); return; }
+    btn.disabled = true;
+    btn.innerHTML = `<span class="spinner"></span>`;
+    msg.textContent = '';
+
+    try {
+      const r = await fetch(`/api/draws/${slug}/check-invite`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone }),
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error);
+
+      msg.className = data.status === 'not_found' ? 'msg msg-error' : 'msg msg-success';
+      msg.textContent = {
+        sent:      t('join_check_invite_sent').replace('{phone}', phone),
+        confirmed: t('join_check_invite_confirmed'),
+        drawn:     t('join_check_invite_drawn'),
+        not_found: t('join_check_invite_not_found'),
+      }[data.status] ?? '';
+    } catch (err) {
+      msg.className = 'msg msg-error';
+      msg.textContent = err.message;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = t('join_check_invite_btn');
     }
   }
 
