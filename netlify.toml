@@ -11,6 +11,26 @@
   external_node_modules = ["@libsql/client", "@libsql/linux-x64-gnu", "@libsql/linux-arm64-gnu"]
 
 [[redirects]]
-  from = "/*"
+  from = "/admin/*"
+  to = "/admin.html"
+  status = 200
+
+[[redirects]]
+  from = "/join/*"
+  to = "/join.html"
+  status = 200
+
+[[redirects]]
+  from = "/view/*"
+  to = "/view.html"
+  status = 200
+
+[[redirects]]
+  from = "/accept/*"
+  to = "/accept.html"
+  status = 200
+
+[[redirects]]
+  from = "/api/*"
   to = "/.netlify/functions/server"
   status = 200
