@@ -13,11 +13,11 @@ const COOKIE_NAME = 'sc_token';
 const OWNER_COOKIE_NAME = 'sc_owner';
 const COOKIE_MAX_AGE = 4 * 7 * 24 * 60 * 60 * 1000; // 4 weeks
 
-async function logSms(participantId, event, status) {
+async function logSms(participantId, event, status, error = null) {
   try {
     await db.execute({
-      sql: 'INSERT INTO sms_log (participant_id, event, status) VALUES (?, ?, ?)',
-      args: [participantId, event, status],
+      sql: 'INSERT INTO sms_log (participant_id, event, status, error) VALUES (?, ?, ?, ?)',
+      args: [participantId, event, status, error],
     });
   } catch (err) {
     console.error('sms_log error:', err.message);
@@ -29,8 +29,10 @@ async function sendToParticipant(participantId, to, body, event) {
   try {
     await sendSms(to, body);
   } catch (err) {
-    console.error('SMS error:', err.message);
-    await logSms(participantId, event, 'failed');
+    console.error('SMS error:', err.code ?? '', err.message);
+    // Twilio errors carry a numeric code (e.g. 21608 = trial account, unverified number).
+    const reason = `${err.code ? `${err.code}: ` : ''}${err.message || 'Unknown error'}`.slice(0, 300);
+    await logSms(participantId, event, 'failed', reason);
     throw err;
   }
   await logSms(participantId, event, 'sent');
@@ -102,13 +104,13 @@ app.get('/api/admin/:token', async (req, res) => {
   });
 
   const { rows: smsLogRows } = await db.execute({
-    sql: 'SELECT participant_id, event, status, sent_at FROM sms_log WHERE participant_id IN (SELECT id FROM participants WHERE draw_id = ?) ORDER BY sent_at ASC, id ASC',
+    sql: 'SELECT participant_id, event, status, error, sent_at FROM sms_log WHERE participant_id IN (SELECT id FROM participants WHERE draw_id = ?) ORDER BY sent_at ASC, id ASC',
     args: [draw.id],
   });
   const smsLogByParticipant = {};
   for (const row of smsLogRows) {
     if (!smsLogByParticipant[row.participant_id]) smsLogByParticipant[row.participant_id] = [];
-    smsLogByParticipant[row.participant_id].push({ event: row.event, status: row.status, sent_at: row.sent_at });
+    smsLogByParticipant[row.participant_id].push({ event: row.event, status: row.status, error: row.error, sent_at: row.sent_at });
   }
 
   const sessionPhone = await getOwnerPhone(req);

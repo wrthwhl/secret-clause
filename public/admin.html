@@ -25,6 +25,9 @@
     .sms-alert ul { list-style: none; margin: 0.4rem 0 0; padding: 0; }
     .sms-alert li { display: flex; align-items: center; gap: 0.5rem; padding: 0.2rem 0; flex-wrap: wrap; }
     .sms-alert .hint { color: var(--muted); font-size: 0.75rem; margin-top: 0.4rem; }
+    .sms-alert .reason, .sms-entry .reason { flex-basis: 100%; color: var(--muted); font-size: 0.75rem; }
+    .sms-entry { flex-wrap: wrap; }
+    .sms-entry .reason { padding-left: 1.4rem; }
 
     /* Min 32px hit area while staying visually quiet */
     .sms-toggle { display: inline-flex; align-items: center; gap: 0.2rem; min-height: 32px; min-width: 32px; justify-content: center; background: none; border: 1px solid transparent; border-radius: 6px; cursor: pointer; color: var(--muted); font: inherit; font-size: 0.72rem; padding: 0 0.35rem; transition: border-color 0.15s, color 0.15s; }
@@ -61,6 +64,8 @@
   }
 
   const lastEntry = (p) => p.smsLog?.[p.smsLog.length - 1];
+  // Twilio codes that point at the SMS account setup rather than the recipient's number.
+  const ACCOUNT_ERRORS = new Set(['20003', '21608', '21408']);
   const hasFailedSms = (p) => lastEntry(p)?.status === 'failed';
 
   function renderTopLinks(data) {
@@ -87,8 +92,10 @@
     return `
       <div class="sms-alert" role="alert">
         <strong>⚠️ ${t('admin_alert_title')}</strong>
-        <ul>${failed.map(p => `<li><span>${esc(p.name)} · ${esc(p.phone)}</span>${action(p)}</li>`).join('')}</ul>
-        <div class="hint">${drawn ? t('admin_alert_hint_drawn') : t('admin_alert_hint')}</div>
+        <ul>${failed.map(p => `<li><span>${esc(p.name)} · ${esc(p.phone)}</span>${action(p)}${lastEntry(p).error ? `<span class="reason">${esc(smsErrorText(lastEntry(p).error))}</span>` : ''}</li>`).join('')}</ul>
+        <div class="hint">${failed.some(p => ACCOUNT_ERRORS.has(lastEntry(p).error?.match(/^(\d+):/)?.[1]))
+          ? t('admin_alert_hint_account')
+          : drawn ? t('admin_alert_hint_drawn') : t('admin_alert_hint')}</div>
       </div>`;
   }
 
@@ -225,7 +232,15 @@
       <span>${failed ? '⚠️' : (SMS_ICONS[e.event] || '💬')}</span>
       <span>${esc(t('sms_event_' + e.event))}${failed ? ` — ${t('sms_failed_suffix')}` : ''}</span>
       <time datetime="${esc(d.toISOString())}" title="${esc(exact)}">${esc(relativeTime(d))}</time>
+      ${failed && e.error ? `<span class="reason">${esc(smsErrorText(e.error))}</span>` : ''}
     </div>`;
+  }
+
+  // Known Twilio codes get a plain-language explanation; anything else shows Twilio's own message.
+  function smsErrorText(error) {
+    const code = error.match(/^(\d+):/)?.[1];
+    const key = `sms_err_${code}`;
+    return code && t(key) !== key ? `${t(key)} (${code})` : error;
   }
 
   function flash(kind, text, reload) {

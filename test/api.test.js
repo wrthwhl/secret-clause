@@ -802,7 +802,15 @@ describe('SMS log', () => {
 
     const draw = await getAdminDraw(adminToken);
     expect(draw.participants).toHaveLength(1);
-    expect(draw.participants[0].smsLog).toEqual([expect.objectContaining({ event: 'added', status: 'failed' })]);
+    expect(draw.participants[0].smsLog).toEqual([expect.objectContaining({ event: 'added', status: 'failed', error: 'boom' })]);
+  });
+
+  it('stores the Twilio error code with a failed send', async () => {
+    const { adminToken } = await createDraw({ inviteMode: 'strict' });
+    sendSms.mockRejectedValueOnce(Object.assign(new Error('The number is unverified.'), { code: 21608 }));
+    await addViaAdmin(adminToken, 'Alice', '+41791000001');
+    const draw = await getAdminDraw(adminToken);
+    expect(draw.participants[0].smsLog[0]).toMatchObject({ status: 'failed', error: '21608: The number is unverified.' });
   });
 
   it('records a failed assignment SMS and a successful resend after it', async () => {

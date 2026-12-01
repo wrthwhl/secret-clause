@@ -77,6 +77,7 @@
       admin_alert_title: "These SMS couldn't be delivered:",
       admin_alert_hint: "Check the number. If it's wrong, remove the person and add them again.",
       admin_alert_hint_drawn: 'Try again in a moment. If it keeps failing, the number is probably wrong.',
+      admin_alert_hint_account: "This is a problem with the SMS account (Twilio), not the number. Fix it there, then resend.",
       admin_resend_assignment_btn: 'Resend assignment',
       admin_resend_invite_btn: 'Resend invite',
       admin_assignment_resent: 'Assignment resent to {name}.',
@@ -92,6 +93,12 @@
       sms_event_assignment_resent: 'Assignment resent',
       sms_event_otp: 'Requested a code to view their assignment',
       sms_failed_suffix: 'failed',
+      sms_err_21608: 'The SMS account is in trial mode and can only text verified numbers.',
+      sms_err_21408: "Sending SMS to this country isn't enabled for the SMS account.",
+      sms_err_21211: "This doesn't look like a valid phone number.",
+      sms_err_21614: "This number can't receive SMS.",
+      sms_err_21610: 'This number has unsubscribed from SMS (replied STOP).',
+      sms_err_20003: "The SMS service rejected the app's credentials.",
 
       // my draws
       my_draws_title: 'My draws',
@@ -242,6 +249,7 @@
       admin_alert_title: 'Diese SMS konnten nicht zugestellt werden:',
       admin_alert_hint: 'Prüfe die Nummer. Ist sie falsch, entferne die Person und füge sie neu hinzu.',
       admin_alert_hint_drawn: 'Versuche es gleich nochmals. Schlägt es wieder fehl, ist die Nummer wahrscheinlich falsch.',
+      admin_alert_hint_account: 'Das liegt am SMS-Konto (Twilio), nicht an der Nummer. Behebe es dort und sende dann erneut.',
       admin_resend_assignment_btn: 'Zuteilung erneut senden',
       admin_resend_invite_btn: 'Einladung erneut senden',
       admin_assignment_resent: 'Zuteilung erneut an {name} gesendet.',
@@ -257,6 +265,12 @@
       sms_event_assignment_resent: 'Zuteilung erneut gesendet',
       sms_event_otp: 'Code zum Ansehen der Zuteilung angefordert',
       sms_failed_suffix: 'fehlgeschlagen',
+      sms_err_21608: 'Das SMS-Konto ist im Testmodus und kann nur verifizierte Nummern anschreiben.',
+      sms_err_21408: 'SMS in dieses Land sind für das SMS-Konto nicht freigeschaltet.',
+      sms_err_21211: 'Das scheint keine gültige Telefonnummer zu sein.',
+      sms_err_21614: 'Diese Nummer kann keine SMS empfangen.',
+      sms_err_21610: 'Diese Nummer hat SMS abbestellt (mit STOP geantwortet).',
+      sms_err_20003: 'Der SMS-Dienst hat die Zugangsdaten der App abgelehnt.',
 
       // my draws
       my_draws_title: 'Meine Verlosungen',

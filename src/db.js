@@ -63,7 +63,8 @@ export async function initDb() {
       participant_id INTEGER NOT NULL REFERENCES participants(id),
       event          TEXT    NOT NULL,
       status         TEXT    NOT NULL DEFAULT 'sent',
-      sent_at        TEXT    NOT NULL DEFAULT (datetime('now'))
+      error          TEXT    DEFAULT NULL,
+      sent_at       TEXT    NOT NULL DEFAULT (datetime('now'))
     );
 
     CREATE TABLE IF NOT EXISTS owner_otps (
@@ -92,6 +93,7 @@ export async function initDb() {
     `ALTER TABLE participants ADD COLUMN status TEXT NOT NULL DEFAULT 'confirmed'`,
     `ALTER TABLE participants ADD COLUMN token_expires_at TEXT NOT NULL DEFAULT (datetime('now', '+1 year'))`,
     `ALTER TABLE sms_log ADD COLUMN status TEXT NOT NULL DEFAULT 'sent'`,
+    `ALTER TABLE sms_log ADD COLUMN error TEXT DEFAULT NULL`,
   ];
   for (const sql of migrations) {
     try { await db.execute(sql); } catch {}
