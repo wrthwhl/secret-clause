@@ -7,76 +7,159 @@
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
   <style>
-    .toggle-group { display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 1rem; }
-    .radio-card {
-      display: flex; align-items: flex-start; gap: 0.75rem;
-      padding: 0.85rem; border-radius: 8px; cursor: pointer;
-      border: 1px solid var(--border); background: var(--bg);
+    .hero {
+      text-align: center;
+      padding: 2.5rem 1rem 0.5rem;
+    }
+    .hero-icon { font-size: 3.5rem; display: block; line-height: 1; }
+    .hero h1 {
+      font-family: 'Playfair Display', Georgia, serif;
+      font-size: clamp(2rem, 6vw, 2.8rem);
+      color: var(--green);
+      margin-top: 0.5rem;
+      line-height: 1.1;
+    }
+    .hero p { color: var(--muted); font-size: 0.9rem; margin-top: 0.35rem; }
+
+    .form-stack { display: flex; flex-direction: column; gap: 1.1rem; }
+
+    .field { display: flex; flex-direction: column; gap: 0.3rem; }
+    .field > label {
+      font-size: 0.78rem; font-weight: 600; color: var(--muted);
+      text-transform: uppercase; letter-spacing: 0.05em;
+      margin-bottom: 0;
+    }
+    .field input[type="text"] { margin-bottom: 0; }
+
+    /* mode cards — side by side */
+    .mode-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+    .mode-card {
+      position: relative;
+      display: flex; flex-direction: column; align-items: flex-start; gap: 0.25rem;
+      padding: 0.85rem 0.8rem;
+      border-radius: 10px;
+      border: 1.5px solid var(--border);
+      background: var(--bg);
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+      user-select: none;
+    }
+    .mode-card input[type="radio"] { position: absolute; opacity: 0; pointer-events: none; }
+    .mode-card:has(input:checked) { border-color: var(--green); background: var(--green-soft); }
+    .mode-icon { font-size: 1.4rem; }
+    .mode-title { font-size: 0.875rem; font-weight: 600; }
+    .mode-desc { font-size: 0.73rem; color: var(--muted); line-height: 1.4; }
+    .mode-card:has(input:checked) .mode-desc { color: var(--green); opacity: 0.8; }
+
+    /* passphrase with icon prefix */
+    .input-icon-wrap {
+      display: flex; align-items: center;
+      border: 1px solid var(--border); border-radius: 8px;
+      background: var(--bg); overflow: hidden;
       transition: border-color 0.15s;
     }
-    .radio-card:has(input:checked) { border-color: var(--green); background: var(--green-soft); }
-    .radio-card input { margin-top: 0.15rem; accent-color: var(--green); flex-shrink: 0; }
-    .radio-title { font-size: 0.875rem; font-weight: 600; }
-    .radio-desc { font-size: 0.78rem; color: var(--muted); margin-top: 0.1rem; }
-    .test-row {
-      display: flex; align-items: center; gap: 0.6rem; padding: 0.65rem;
-      border-radius: 8px; background: var(--gold-soft); border: 1px solid var(--border);
-      cursor: pointer; margin-bottom: 1rem;
+    .input-icon-wrap:focus-within { border-color: var(--green); }
+    .input-prefix {
+      padding: 0 0.7rem; font-size: 1rem; color: var(--muted); flex-shrink: 0;
+      border-right: 1px solid var(--border);
+      height: 100%; display: flex; align-items: center;
+      background: var(--surface);
     }
-    .test-row input { accent-color: var(--gold); }
-    .test-row span { font-size: 0.82rem; color: var(--gold); font-weight: 500; }
+    .input-icon-wrap input[type="password"] {
+      flex: 1; border: none; background: transparent;
+      padding: 0.65rem 0.75rem; outline: none;
+      font-family: 'Inter', sans-serif; font-size: 0.925rem; color: var(--fg);
+    }
+    .input-icon-wrap input::placeholder { color: var(--muted); }
+
+    /* test toggle — dashed, subtle */
+    .test-toggle {
+      display: flex; align-items: center; gap: 0.6rem;
+      padding: 0.6rem 0.75rem; border-radius: 8px;
+      border: 1px dashed var(--border); cursor: pointer;
+      user-select: none; transition: background 0.15s, border-color 0.15s;
+    }
+    .test-toggle:has(input:checked) { background: var(--gold-soft); border-color: var(--gold); }
+    .test-toggle input { accent-color: var(--gold); flex-shrink: 0; }
+    .test-label { font-size: 0.8rem; color: var(--muted); }
+    .test-toggle:has(input:checked) .test-label { color: var(--gold); }
+
+    /* check link at bottom */
+    .check-link {
+      display: flex; align-items: center; justify-content: center;
+      gap: 0.5rem; padding: 0.8rem 1rem;
+      border-radius: 10px; border: 1px solid var(--border);
+      text-decoration: none; color: var(--muted); font-size: 0.875rem;
+      transition: background 0.15s, color 0.15s, border-color 0.15s;
+    }
+    .check-link:hover { background: var(--surface); color: var(--fg); border-color: var(--fg); }
   </style>
 </head>
 <body>
 <div class="page">
-  <div class="logo">
-    <div class="pine">🎄</div>
+
+  <div class="hero">
+    <span class="hero-icon">🎄</span>
     <h1>Secret Clause</h1>
     <p>Secret Santa, done right</p>
   </div>
 
   <div class="card">
-    <div class="card-title">Create a new draw</div>
+    <div class="card-title" style="margin-bottom: 1.25rem;">Start a new draw</div>
 
-    <label for="drawName">Draw name</label>
-    <input type="text" id="drawName" placeholder="e.g. Kunz Family Christmas 2025" maxlength="60">
+    <div class="form-stack">
 
-    <label for="ownerName">Your name</label>
-    <input type="text" id="ownerName" placeholder="e.g. Marco" maxlength="40">
+      <div class="field">
+        <label for="drawName">Draw name</label>
+        <input type="text" id="drawName" placeholder="e.g. Kunz Family Christmas 2025" maxlength="60" autocomplete="off">
+      </div>
 
-    <label>Who can join?</label>
-    <div class="toggle-group">
-      <label class="radio-card">
-        <input type="radio" name="inviteMode" value="relaxed" checked>
-        <div>
-          <div class="radio-title">Anyone with the link</div>
-          <div class="radio-desc">Share an invite link; people register themselves. You can also add people manually.</div>
+      <div class="field">
+        <label for="ownerName">Your name</label>
+        <input type="text" id="ownerName" placeholder="e.g. Marco" maxlength="40" autocomplete="given-name">
+      </div>
+
+      <div class="field">
+        <label>Who can join?</label>
+        <div class="mode-grid">
+          <label class="mode-card">
+            <input type="radio" name="inviteMode" value="relaxed" checked>
+            <span class="mode-icon">🔗</span>
+            <span class="mode-title">Open link</span>
+            <span class="mode-desc">Anyone with the link can join</span>
+          </label>
+          <label class="mode-card">
+            <input type="radio" name="inviteMode" value="strict">
+            <span class="mode-icon">✉️</span>
+            <span class="mode-title">Invite only</span>
+            <span class="mode-desc">You add each person by hand</span>
+          </label>
         </div>
-      </label>
-      <label class="radio-card">
-        <input type="radio" name="inviteMode" value="strict">
-        <div>
-          <div class="radio-title">By invitation only</div>
-          <div class="radio-desc">You add each person manually. They receive an SMS and must accept before they're in.</div>
+      </div>
+
+      <div class="field">
+        <label for="creationSecret">Passphrase</label>
+        <div class="input-icon-wrap">
+          <span class="input-prefix">🔑</span>
+          <input type="password" id="creationSecret" placeholder="Required to create a draw" autocomplete="off">
         </div>
+      </div>
+
+      <label class="test-toggle" for="isTest">
+        <input type="checkbox" id="isTest">
+        <span class="test-label">🧪 Test draw — no real SMS, duplicate phones OK</span>
       </label>
+
+      <button class="btn btn-primary" id="createBtn" onclick="create()">Create draw</button>
+      <div id="msg"></div>
+
     </div>
-
-    <label class="test-row" for="isTest">
-      <input type="checkbox" id="isTest">
-      <span>🧪 Test draw — duplicate phones allowed, SMS logged to console</span>
-    </label>
-
-    <label for="creationSecret">Passphrase</label>
-    <input type="password" id="creationSecret" placeholder="Required to create a draw" autocomplete="off">
-
-    <button class="btn btn-primary" id="createBtn" onclick="create()">Create draw</button>
-    <div id="msg"></div>
   </div>
 
-  <div style="text-align:center; margin-top:0.5rem">
-    <a href="/check" style="font-size:0.85rem; color:var(--muted)">Check my assignment →</a>
-  </div>
+  <a href="/check" class="check-link">
+    Already a participant? Check your assignment →
+  </a>
+
 </div>
 
 <script>
