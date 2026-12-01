@@ -40,6 +40,12 @@ describe('message formatters', () => {
     expect(msg).toContain('https://example.com/accept/tok');
   });
 
+  it('German texts call it Wichteln, not a raffle (Verlosung)', () => {
+    expect(inviteMessage('Marco', 'Familie', 'https://x/accept/t')).toContain('zum Wichteln „Familie"');
+    expect(addedMessage('Marco', 'Familie')).toContain('zur Wichtelrunde „Familie"');
+    for (const msg of [inviteMessage('M', 'F', 'u'), addedMessage('M', 'F')]) expect(msg).not.toMatch(/Verlosung/);
+  });
+
   it('addedMessage includes owner name and draw name', () => {
     const msg = addedMessage('Marco', 'Family Draw');
     expect(msg).toContain('Marco');

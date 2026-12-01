@@ -30,9 +30,9 @@ export function otpMessage(code) {
 }
 
 export function inviteMessage(ownerName, drawName, acceptUrl) {
-  return `🎄 ${ownerName} hat dich zur Verlosung „${drawName}" eingeladen. Einladung annehmen: ${acceptUrl}`;
+  return `🎄 ${ownerName} hat dich zum Wichteln „${drawName}" eingeladen. Einladung annehmen: ${acceptUrl}`;
 }
 
 export function addedMessage(ownerName, drawName) {
-  return `🎄 ${ownerName} hat dich zur Verlosung „${drawName}" hinzugefügt. Du erhältst deine Zuteilung per SMS nach der Auslosung.`;
+  return `🎄 ${ownerName} hat dich zur Wichtelrunde „${drawName}" hinzugefügt. Nach der Auslosung erfährst du per SMS, wen du beschenkst.`;
 }
