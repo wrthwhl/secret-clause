@@ -1,14 +1,12 @@
 import 'dotenv/config';
 import express from 'express';
 import cookieParser from 'cookie-parser';
-import { fileURLToPath } from 'url';
-import { dirname, join } from 'path';
+import { join } from 'path';
 import { db, tokenExpiry } from './db.js';
 import { nanoid } from 'nanoid';
 import { drawAssignments } from './draw.js';
 import { sendSms, assignmentMessage, otpMessage, inviteMessage, addedMessage } from './sms.js';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
 const app = express();
 const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
 const COOKIE_NAME = 'sc_token';
@@ -16,7 +14,7 @@ const COOKIE_MAX_AGE = 4 * 7 * 24 * 60 * 60 * 1000; // 4 weeks
 
 app.use(express.json());
 app.use(cookieParser());
-app.use(express.static(join(__dirname, '../public')));
+app.use(express.static(join(process.cwd(), 'public')));
 
 // ── Draws ──────────────────────────────────────────────────────────────────
 
