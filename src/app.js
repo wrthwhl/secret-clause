@@ -21,7 +21,11 @@ app.use(express.static(join(__dirname, '../public')));
 // ── Draws ──────────────────────────────────────────────────────────────────
 
 app.post('/api/draws', async (req, res) => {
-  const { name, ownerName, isTest, inviteMode } = req.body;
+  const { name, ownerName, isTest, inviteMode, creationSecret } = req.body;
+  const CREATION_SECRET = process.env.CREATION_SECRET;
+  if (CREATION_SECRET && creationSecret !== CREATION_SECRET) {
+    return res.status(403).json({ error: 'Invalid passphrase.' });
+  }
   if (!name?.trim() || !ownerName?.trim()) {
     return res.status(400).json({ error: 'Name and owner name are required.' });
   }

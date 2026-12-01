@@ -66,6 +66,9 @@
       <span>🧪 Test draw — duplicate phones allowed, SMS logged to console</span>
     </label>
 
+    <label for="creationSecret">Passphrase</label>
+    <input type="password" id="creationSecret" placeholder="Required to create a draw" autocomplete="off">
+
     <button class="btn btn-primary" id="createBtn" onclick="create()">Create draw</button>
     <div id="msg"></div>
   </div>
@@ -83,6 +86,7 @@
     const owner = document.getElementById('ownerName').value.trim();
     const isTest = document.getElementById('isTest').checked;
     const inviteMode = document.querySelector('input[name="inviteMode"]:checked').value;
+    const creationSecret = document.getElementById('creationSecret').value;
 
     if (!name || !owner) {
       msg.className = 'msg msg-error';
@@ -98,7 +102,7 @@
       const r = await fetch('/api/draws', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, ownerName: owner, isTest, inviteMode }),
+        body: JSON.stringify({ name, ownerName: owner, isTest, inviteMode, creationSecret }),
       });
       const data = await r.json();
       if (!r.ok) throw new Error(data.error);
