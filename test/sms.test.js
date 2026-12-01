@@ -1,5 +1,25 @@
 import { describe, it, expect } from 'vitest';
-import { assignmentMessage, otpMessage, inviteMessage, addedMessage } from '../src/sms.js';
+import twilio from 'twilio';
+import { assignmentMessage, otpMessage, inviteMessage, addedMessage, twilioCredentials } from '../src/sms.js';
+
+describe('twilioCredentials', () => {
+  const base = { TWILIO_ACCOUNT_SID: 'AC' + '0'.repeat(32), TWILIO_AUTH_TOKEN: 'tok' };
+
+  it('uses the auth token when no API key is set', () => {
+    expect(twilioCredentials(base)).toEqual([base.TWILIO_ACCOUNT_SID, 'tok']);
+  });
+
+  it('prefers an API key, passing the account SID as an option', () => {
+    const creds = twilioCredentials({ ...base, TWILIO_API_KEY_SID: 'SK' + '1'.repeat(32), TWILIO_API_KEY_SECRET: 'secret' });
+    expect(creds).toEqual(['SK' + '1'.repeat(32), 'secret', { accountSid: base.TWILIO_ACCOUNT_SID }]);
+    // The real client accepts this shape (it throws if an SK key is used without accountSid).
+    expect(twilio(...creds).accountSid).toBe(base.TWILIO_ACCOUNT_SID);
+  });
+
+  it('falls back to the auth token if the API key is incomplete', () => {
+    expect(twilioCredentials({ ...base, TWILIO_API_KEY_SID: 'SK' + '1'.repeat(32) })).toEqual([base.TWILIO_ACCOUNT_SID, 'tok']);
+  });
+});
 
 describe('message formatters', () => {
   it('assignmentMessage includes receiver name and view URL', () => {

@@ -1,10 +1,16 @@
 import twilio from 'twilio';
 
+// Prefer a scoped API key (revocable without touching the account's master auth token).
+export function twilioCredentials(env = process.env) {
+  const { TWILIO_ACCOUNT_SID, TWILIO_API_KEY_SID, TWILIO_API_KEY_SECRET, TWILIO_AUTH_TOKEN } = env;
+  if (TWILIO_API_KEY_SID && TWILIO_API_KEY_SECRET) {
+    return [TWILIO_API_KEY_SID, TWILIO_API_KEY_SECRET, { accountSid: TWILIO_ACCOUNT_SID }];
+  }
+  return [TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN];
+}
+
 function getClient() {
-  return twilio(
-    process.env.TWILIO_ACCOUNT_SID,
-    process.env.TWILIO_AUTH_TOKEN
-  );
+  return twilio(...twilioCredentials());
 }
 
 export async function sendSms(to, body) {
