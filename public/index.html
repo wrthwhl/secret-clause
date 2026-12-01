@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Secret Clause</title>
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    .toggle-group { display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 1rem; }
+    .radio-card {
+      display: flex; align-items: flex-start; gap: 0.75rem;
+      padding: 0.85rem; border-radius: 8px; cursor: pointer;
+      border: 1px solid var(--border); background: var(--bg);
+      transition: border-color 0.15s;
+    }
+    .radio-card:has(input:checked) { border-color: var(--green); background: var(--green-soft); }
+    .radio-card input { margin-top: 0.15rem; accent-color: var(--green); flex-shrink: 0; }
+    .radio-title { font-size: 0.875rem; font-weight: 600; }
+    .radio-desc { font-size: 0.78rem; color: var(--muted); margin-top: 0.1rem; }
+    .test-row {
+      display: flex; align-items: center; gap: 0.6rem; padding: 0.65rem;
+      border-radius: 8px; background: var(--gold-soft); border: 1px solid var(--border);
+      cursor: pointer; margin-bottom: 1rem;
+    }
+    .test-row input { accent-color: var(--gold); }
+    .test-row span { font-size: 0.82rem; color: var(--gold); font-weight: 500; }
+  </style>
+</head>
+<body>
+<div class="page">
+  <div class="logo">
+    <div class="pine">🎄</div>
+    <h1>Secret Clause</h1>
+    <p>Secret Santa, done right</p>
+  </div>
+
+  <div class="card">
+    <div class="card-title">Create a new draw</div>
+
+    <label for="drawName">Draw name</label>
+    <input type="text" id="drawName" placeholder="e.g. Kunz Family Christmas 2025" maxlength="60">
+
+    <label for="ownerName">Your name</label>
+    <input type="text" id="ownerName" placeholder="e.g. Marco" maxlength="40">
+
+    <label>Who can join?</label>
+    <div class="toggle-group">
+      <label class="radio-card">
+        <input type="radio" name="inviteMode" value="relaxed" checked>
+        <div>
+          <div class="radio-title">Anyone with the link</div>
+          <div class="radio-desc">Share an invite link; people register themselves. You can also add people manually.</div>
+        </div>
+      </label>
+      <label class="radio-card">
+        <input type="radio" name="inviteMode" value="strict">
+        <div>
+          <div class="radio-title">By invitation only</div>
+          <div class="radio-desc">You add each person manually. They receive an SMS and must accept before they're in.</div>
+        </div>
+      </label>
+    </div>
+
+    <label class="test-row" for="isTest">
+      <input type="checkbox" id="isTest">
+      <span>🧪 Test draw — duplicate phones allowed, SMS logged to console</span>
+    </label>
+
+    <button class="btn btn-primary" id="createBtn" onclick="create()">Create draw</button>
+    <div id="msg"></div>
+  </div>
+
+  <div style="text-align:center; margin-top:0.5rem">
+    <a href="/check" style="font-size:0.85rem; color:var(--muted)">Check my assignment →</a>
+  </div>
+</div>
+
+<script>
+  async function create() {
+    const btn = document.getElementById('createBtn');
+    const msg = document.getElementById('msg');
+    const name = document.getElementById('drawName').value.trim();
+    const owner = document.getElementById('ownerName').value.trim();
+    const isTest = document.getElementById('isTest').checked;
+    const inviteMode = document.querySelector('input[name="inviteMode"]:checked').value;
+
+    if (!name || !owner) {
+      msg.className = 'msg msg-error';
+      msg.textContent = 'Please fill in both fields.';
+      return;
+    }
+
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span> Creating…';
+    msg.textContent = '';
+
+    try {
+      const r = await fetch('/api/draws', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, ownerName: owner, isTest, inviteMode }),
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error);
+      try { localStorage.setItem('sc_admin_url', data.adminUrl); } catch {}
+      window.location.href = data.adminUrl;
+    } catch (err) {
+      msg.className = 'msg msg-error';
+      msg.textContent = err.message;
+      btn.disabled = false;
+      btn.textContent = 'Create draw';
+    }
+  }
+
+  document.addEventListener('keydown', e => { if (e.key === 'Enter') create(); });
+</script>
+</body>
+</html>

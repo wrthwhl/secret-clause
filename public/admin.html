@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Admin — Secret Clause</title>
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    .meta-row { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1rem; }
+    .add-row { display: flex; gap: 0.5rem; margin-top: 0.75rem; flex-wrap: wrap; }
+    .add-row input { flex: 1; min-width: 120px; margin-bottom: 0; }
+    .pending-label { font-size: 0.72rem; color: var(--gold); background: var(--gold-soft); padding: 0.1rem 0.4rem; border-radius: 4px; }
+    .test-banner { background: var(--gold-soft); border: 1px solid var(--gold); border-radius: 8px; padding: 0.6rem 0.9rem; font-size: 0.82rem; color: var(--gold); margin-bottom: 1rem; }
+    .test-log-item { font-size: 0.82rem; padding: 0.5rem 0.75rem; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; margin-bottom: 0.4rem; display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+    .test-log-item a { color: var(--green); font-size: 0.78rem; margin-left: auto; }
+  </style>
+</head>
+<body>
+<div class="page">
+  <div class="logo"><div class="pine">🎄</div><h1>Secret Clause</h1></div>
+  <div class="card" id="mainCard">
+    <div style="text-align:center;color:var(--muted);padding:1rem 0"><span class="spinner"></span> Loading…</div>
+  </div>
+</div>
+
+<script>
+  const token = location.pathname.split('/').pop();
+  let drawData = null;
+
+  async function load() {
+    const r = await fetch(`/api/admin/${token}`);
+    if (!r.ok) { document.getElementById('mainCard').innerHTML = '<p style="color:var(--red)">Draw not found.</p>'; return; }
+    drawData = await r.json();
+    render(drawData);
+  }
+
+  function render(data) {
+    const card = document.getElementById('mainCard');
+    const drawn = !!data.drawnAt;
+    const isStrict = data.inviteMode === 'strict';
+    const confirmed = data.participants.filter(p => p.status === 'confirmed');
+    const pending = data.participants.filter(p => p.status === 'pending');
+    const minPeople = data.isTest ? 2 : 3;
+
+    card.innerHTML = `
+      <div class="meta-row">
+        <span style="font-family:'Playfair Display',serif;font-size:1.2rem;flex:1">${esc(data.name)}</span>
+        ${data.isTest ? '<span class="badge badge-gold">Test</span>' : ''}
+        ${isStrict ? '<span class="badge badge-gold">Invite only</span>' : ''}
+        <span class="badge ${drawn ? 'badge-green' : 'badge-gold'}">${drawn ? '✓ Drawn' : 'Open'}</span>
+      </div>
+
+      ${data.isTest ? '<div class="test-banner">🧪 Test draw — duplicate phones allowed, SMS logged to console</div>' : ''}
+
+      ${!isStrict ? `
+        <div style="margin-bottom:1rem">
+          <label>Invite link — share with your group</label>
+          <div class="link-box">
+            <span id="inviteUrl">${esc(data.inviteUrl)}</span>
+            <button class="btn btn-ghost btn-copy" onclick="copy('inviteUrl')">Copy</button>
+          </div>
+        </div>` : ''}
+
+      <div class="divider"></div>
+
+      <div style="margin:1rem 0 0.5rem;display:flex;align-items:center;justify-content:space-between">
+        <span style="font-size:0.9rem;font-weight:500">
+          Participants (${confirmed.length} confirmed${pending.length ? `, ${pending.length} pending` : ''})
+        </span>
+        ${!drawn ? `<button class="btn btn-ghost" style="font-size:0.8rem;padding:0.3rem 0.7rem" onclick="load()">↺ Refresh</button>` : ''}
+      </div>
+
+      <div class="person-list">
+        ${data.participants.length === 0
+          ? `<p style="text-align:center;color:var(--muted);font-size:0.875rem;padding:0.75rem 0">${isStrict ? 'Add participants below.' : 'No one has joined yet. Share the invite link!'}</p>`
+          : data.participants.map(p => `
+              <div class="person-item">
+                <div class="avatar">${esc(p.name[0].toUpperCase())}</div>
+                <span class="person-name">${esc(p.name)}</span>
+                ${p.status === 'pending' ? '<span class="pending-label">pending</span>' : ''}
+                <span class="person-phone">${esc(p.phone)}</span>
+              </div>`).join('')}
+      </div>
+
+      ${!drawn ? `
+        <div class="add-row">
+          <input type="text" id="addName" placeholder="Name" maxlength="40">
+          <input type="tel" id="addPhone" placeholder="+41 79 …">
+          <button class="btn btn-ghost" onclick="addParticipant()" style="white-space:nowrap">
+            ${isStrict ? '+ Invite' : '+ Add'}
+          </button>
+        </div>
+        <div id="addMsg"></div>
+
+        <div class="divider" style="margin-top:1rem"></div>
+        <div style="margin-top:1rem">
+          <button class="btn btn-danger" id="drawBtn" onclick="draw()"
+            ${confirmed.length < minPeople ? 'disabled' : ''}>
+            🎁 ${data.isTest ? 'Draw (test — no SMS sent)' : 'Draw & send SMS'}
+          </button>
+          ${confirmed.length < minPeople
+            ? `<p style="font-size:0.8rem;color:var(--muted);text-align:center;margin-top:0.5rem">Need at least ${minPeople} confirmed participants</p>`
+            : !data.isTest ? '<p style="font-size:0.78rem;color:var(--muted);text-align:center;margin-top:0.5rem">This cannot be undone. Each person will receive an SMS.</p>' : ''}
+          <div id="drawMsg"></div>
+        </div>` : `
+        <div style="margin-top:1rem;padding:1rem;background:var(--green-soft);border-radius:8px;text-align:center">
+          <p style="color:var(--green);font-size:0.9rem">🎉 Draw complete!${data.isTest ? ' (test — no SMS sent)' : ' Everyone has been notified by SMS.'}</p>
+          <p style="color:var(--muted);font-size:0.8rem;margin-top:0.3rem">${data.isTest ? 'Test assignments below.' : 'Assignments are private — even you can\'t see them.'}</p>
+        </div>
+        ${data.testLog?.length ? `
+        <div style="margin-top:0.75rem">
+          <p style="font-size:0.82rem;color:var(--muted);margin-bottom:0.5rem">Test assignments:</p>
+          ${data.testLog.map(e => `<div class="test-log-item"><strong>${esc(e.giver)}</strong> → ${esc(e.receiver)}<a href="${esc(e.viewUrl)}" target="_blank">View →</a></div>`).join('')}
+        </div>` : ''}`}
+    `;
+
+    if (!drawn) {
+      document.getElementById('addName').addEventListener('keydown', e => { if (e.key === 'Enter') addParticipant(); });
+      document.getElementById('addPhone').addEventListener('keydown', e => { if (e.key === 'Enter') addParticipant(); });
+    }
+  }
+
+  async function addParticipant() {
+    const name = document.getElementById('addName').value.trim();
+    const phone = document.getElementById('addPhone').value.trim();
+    const msg = document.getElementById('addMsg');
+    if (!name || !phone) { msg.className = 'msg msg-error'; msg.textContent = 'Name and phone required.'; return; }
+
+    try {
+      const r = await fetch(`/api/admin/${token}/participants`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, phone }),
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error);
+      document.getElementById('addName').value = '';
+      document.getElementById('addPhone').value = '';
+      msg.className = 'msg msg-success';
+      msg.textContent = data.status === 'pending' ? `Invite sent to ${name}.` : `${name} added.`;
+      setTimeout(() => { msg.textContent = ''; load(); }, 1200);
+    } catch (err) {
+      msg.className = 'msg msg-error';
+      msg.textContent = err.message;
+    }
+  }
+
+  async function draw() {
+    const btn = document.getElementById('drawBtn');
+    const msg = document.getElementById('drawMsg');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span> Drawing…';
+
+    try {
+      const r = await fetch(`/api/admin/${token}/draw`, { method: 'POST' });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error);
+
+      if (data.smsFailed?.length) {
+        msg.className = 'msg msg-error';
+        msg.innerHTML = `SMS failed for: ${data.smsFailed.map(f => `<strong>${esc(f.name)}</strong>`).join(', ')}`;
+      }
+      if (data.testLog?.length) {
+        const logHtml = data.testLog.map(e =>
+          `<div class="test-log-item"><strong>${esc(e.giver)}</strong> → ${esc(e.receiver)}<a href="${esc(e.viewUrl)}" target="_blank">View →</a></div>`
+        ).join('');
+        msg.innerHTML = `<div style="margin-top:0.75rem"><p style="font-size:0.82rem;color:var(--muted);margin-bottom:0.5rem">Test assignments:</p>${logHtml}</div>`;
+      }
+      setTimeout(load, 800);
+    } catch (err) {
+      msg.className = 'msg msg-error';
+      msg.textContent = err.message;
+      btn.disabled = false;
+      btn.innerHTML = '🎁 Draw';
+    }
+  }
+
+  function copy(id) { navigator.clipboard.writeText(document.getElementById(id).textContent).catch(() => {}); }
+  function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+  load();
+</script>
+</body>
+</html>

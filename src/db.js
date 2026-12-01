@@ -1,0 +1,71 @@
+import { createClient } from '@libsql/client';
+import { mkdirSync } from 'fs';
+
+const DB_PATH = process.env.DB_PATH || './data/secret-clause.db';
+mkdirSync(DB_PATH.replace(/\/[^/]+$/, ''), { recursive: true });
+
+export const db = createClient({ url: `file:${DB_PATH}` });
+
+export async function initDb() {
+  await db.executeMultiple(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA foreign_keys = ON;
+
+    CREATE TABLE IF NOT EXISTS draws (
+      id           INTEGER PRIMARY KEY AUTOINCREMENT,
+      name         TEXT    NOT NULL,
+      slug         TEXT    NOT NULL UNIQUE,
+      admin_token  TEXT    NOT NULL UNIQUE,
+      owner_name   TEXT    NOT NULL,
+      is_test      INTEGER NOT NULL DEFAULT 0,
+      invite_mode  TEXT    NOT NULL DEFAULT 'relaxed',
+      drawn_at     TEXT    DEFAULT NULL,
+      created_at   TEXT    NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS participants (
+      id               INTEGER PRIMARY KEY AUTOINCREMENT,
+      draw_id          INTEGER NOT NULL REFERENCES draws(id),
+      name             TEXT    NOT NULL,
+      phone            TEXT    NOT NULL,
+      token            TEXT    NOT NULL UNIQUE,
+      invite_token     TEXT    UNIQUE,
+      status           TEXT    NOT NULL DEFAULT 'confirmed',
+      token_expires_at TEXT    NOT NULL,
+      joined_at        TEXT    NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS assignments (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      draw_id     INTEGER NOT NULL REFERENCES draws(id),
+      giver_id    INTEGER NOT NULL REFERENCES participants(id),
+      receiver_id INTEGER NOT NULL REFERENCES participants(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS otps (
+      id             INTEGER PRIMARY KEY AUTOINCREMENT,
+      participant_id INTEGER NOT NULL REFERENCES participants(id),
+      code           TEXT    NOT NULL,
+      expires_at     TEXT    NOT NULL,
+      used_at        TEXT    DEFAULT NULL,
+      created_at     TEXT    NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
+
+  // Migrations for existing databases
+  const migrations = [
+    `ALTER TABLE draws ADD COLUMN invite_mode TEXT NOT NULL DEFAULT 'relaxed'`,
+    `ALTER TABLE participants ADD COLUMN invite_token TEXT`,
+    `ALTER TABLE participants ADD COLUMN status TEXT NOT NULL DEFAULT 'confirmed'`,
+    `ALTER TABLE participants ADD COLUMN token_expires_at TEXT NOT NULL DEFAULT (datetime('now', '+1 year'))`,
+  ];
+  for (const sql of migrations) {
+    try { await db.execute(sql); } catch {}
+  }
+}
+
+// Dec 31 23:59:59 of the draw's creation year
+export function tokenExpiry() {
+  const year = new Date().getFullYear();
+  return new Date(year, 11, 31, 23, 59, 59).toISOString();
+}

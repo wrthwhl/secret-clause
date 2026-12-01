@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Your Assignment — Secret Clause</title>
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    .members-row { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.4rem; }
+  </style>
+</head>
+<body>
+<div class="page">
+  <div class="logo"><div class="pine">🎄</div><h1>Secret Clause</h1></div>
+  <div class="card" id="mainCard">
+    <div style="text-align:center;color:var(--muted);padding:1rem 0"><span class="spinner"></span> Loading…</div>
+  </div>
+  <div style="text-align:center;margin-top:0.5rem">
+    <a href="/check" style="font-size:0.82rem;color:var(--muted)">Get a new access link →</a>
+  </div>
+</div>
+
+<script>
+  const token = location.pathname.split('/').pop();
+
+  async function load() {
+    const r = await fetch(`/api/view/${token}`);
+    const data = await r.json();
+    const card = document.getElementById('mainCard');
+
+    if (!r.ok) {
+      card.innerHTML = `<p style="text-align:center;color:var(--muted);padding:0.5rem 0">${esc(data.error)}</p>`;
+      return;
+    }
+
+    const others = (data.members || []).filter(n => n !== data.giverName);
+
+    card.innerHTML = `
+      <div class="reveal-card">
+        <p class="reveal-label">${esc(data.drawName)}</p>
+        <p class="reveal-label" style="margin-top:0.75rem">Hey ${esc(data.giverName)}, you're giving to…</p>
+        <div class="reveal-icon" style="margin-top:1rem">🎁</div>
+        <div class="reveal-name">${esc(data.receiverName)}</div>
+        <p class="reveal-label" style="margin-top:0.5rem">Keep it secret! 🤫</p>
+      </div>
+      ${others.length ? `
+        <div class="divider"></div>
+        <div style="padding:0.75rem 0 0.25rem">
+          <label>Everyone in this draw</label>
+          <div class="members-row">
+            ${data.members.map(m => `<span class="badge ${m === data.giverName ? 'badge-green' : ''}" style="${m === data.giverName ? '' : 'background:var(--bg);border:1px solid var(--border);color:var(--muted)'}">${esc(m)}</span>`).join('')}
+          </div>
+        </div>` : ''}
+    `;
+  }
+
+  function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+  load();
+</script>
+</body>
+</html>

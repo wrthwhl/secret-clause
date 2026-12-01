@@ -1,0 +1,19 @@
+{
+  "name": "secret-clause",
+  "version": "0.1.0",
+  "description": "Secret Santa draw with SMS notifications and private assignment links",
+  "main": "src/index.js",
+  "type": "module",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js"
+  },
+  "dependencies": {
+    "@libsql/client": "^0.14.0",
+    "cookie-parser": "^1.4.6",
+    "dotenv": "^16.4.5",
+    "express": "^4.18.3",
+    "nanoid": "^5.0.7",
+    "twilio": "^5.3.3"
+  }
+}

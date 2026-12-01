@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Accept Invitation — Secret Clause</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="page">
+  <div class="logo"><div class="pine">🎄</div><h1>Secret Clause</h1></div>
+  <div class="card" id="mainCard">
+    <div style="text-align:center;color:var(--muted);padding:1rem 0"><span class="spinner"></span> Loading…</div>
+  </div>
+</div>
+
+<script>
+  const inviteToken = location.pathname.split('/').pop();
+
+  async function load() {
+    const r = await fetch(`/api/invite/${inviteToken}`);
+    const data = await r.json();
+    const card = document.getElementById('mainCard');
+
+    if (!r.ok) {
+      card.innerHTML = `<p style="text-align:center;color:var(--muted);padding:0.5rem 0">${esc(data.error)}</p>`;
+      return;
+    }
+
+    if (data.alreadyAccepted) {
+      card.innerHTML = `
+        <div style="text-align:center;padding:1rem 0">
+          <div style="font-size:2rem;margin-bottom:0.75rem">✓</div>
+          <p style="font-family:'Playfair Display',serif;font-size:1.2rem;color:var(--green)">You're already in!</p>
+          <p style="color:var(--muted);font-size:0.875rem;margin-top:0.5rem">${esc(data.drawName)}</p>
+          <p style="margin-top:1.5rem"><a href="/check" style="font-size:0.875rem;color:var(--muted)">Check your assignment →</a></p>
+        </div>`;
+      return;
+    }
+
+    card.innerHTML = `
+      <div style="text-align:center;padding:0.5rem 0 1rem">
+        <div style="font-size:2rem;margin-bottom:0.75rem">🎄</div>
+        <p style="font-family:'Playfair Display',serif;font-size:1.2rem">${esc(data.ownerName)} invited you to join</p>
+        <p style="font-family:'Playfair Display',serif;font-size:1.5rem;color:var(--green);margin-top:0.3rem">${esc(data.drawName)}</p>
+        <p style="color:var(--muted);font-size:0.875rem;margin-top:0.75rem">Hi ${esc(data.name)}! Click below to confirm your spot in the draw.</p>
+      </div>
+      <button class="btn btn-primary" id="acceptBtn" onclick="accept()">🎁 Accept invitation</button>
+      <div id="msg"></div>
+    `;
+  }
+
+  async function accept() {
+    const btn = document.getElementById('acceptBtn');
+    const msg = document.getElementById('msg');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span> Joining…';
+
+    try {
+      const r = await fetch(`/api/invite/${inviteToken}/accept`, { method: 'POST' });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error);
+
+      document.getElementById('mainCard').innerHTML = `
+        <div style="text-align:center;padding:1rem 0">
+          <div style="font-size:2.5rem;margin-bottom:0.75rem">🎁</div>
+          <p style="font-family:'Playfair Display',serif;font-size:1.3rem;color:var(--green)">You're in!</p>
+          <p style="color:var(--muted);font-size:0.875rem;margin-top:0.5rem">You'll receive an SMS with your assignment when the draw happens.</p>
+          <p style="margin-top:1.5rem"><a href="/check" style="font-size:0.875rem;color:var(--muted)">Check assignment later →</a></p>
+        </div>`;
+    } catch (err) {
+      msg.className = 'msg msg-error';
+      msg.textContent = err.message;
+      btn.disabled = false;
+      btn.textContent = '🎁 Accept invitation';
+    }
+  }
+
+  function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+  load();
+</script>
+</body>
+</html>
