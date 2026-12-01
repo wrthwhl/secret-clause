@@ -1,10 +1,17 @@
 import { createClient } from '@libsql/client';
 import { mkdirSync } from 'fs';
 
+const TURSO_URL = process.env.TURSO_DATABASE_URL;
 const DB_PATH = process.env.DB_PATH || './data/secret-clause.db';
-mkdirSync(DB_PATH.replace(/\/[^/]+$/, ''), { recursive: true });
 
-export const db = createClient({ url: `file:${DB_PATH}` });
+if (!TURSO_URL) {
+  mkdirSync(DB_PATH.replace(/\/[^/]+$/, ''), { recursive: true });
+}
+
+export const db = createClient({
+  url: TURSO_URL || `file:${DB_PATH}`,
+  authToken: process.env.TURSO_AUTH_TOKEN,
+});
 
 export async function initDb() {
   await db.executeMultiple(`
