@@ -219,7 +219,12 @@
     },
   };
 
-  window.getLang = () => localStorage.getItem('sc_lang') || 'de';
+  window.getLang = () => {
+    const stored = localStorage.getItem('sc_lang');
+    if (stored) return stored;
+    const browser = (navigator.language || 'de').split('-')[0].toLowerCase();
+    return browser === 'en' ? 'en' : 'de';
+  };
   window.setLang = (lang) => { localStorage.setItem('sc_lang', lang); location.reload(); };
 
   window.t = (key) => {
