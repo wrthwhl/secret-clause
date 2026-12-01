@@ -43,6 +43,8 @@
       transition: border-color 0.15s, background 0.15s;
       user-select: none;
     }
+    /* These are <label>s for click targets, but shouldn't inherit the uppercase form-label style. */
+    .mode-card, .test-toggle { text-transform: none; letter-spacing: normal; margin-bottom: 0; font-weight: 400; }
     .mode-card input[type="radio"] { position: absolute; opacity: 0; pointer-events: none; }
     .mode-card:has(input:checked) { border-color: var(--green); background: var(--green-soft); }
     .mode-icon { font-size: 1.4rem; }
