@@ -14,10 +14,10 @@ export const db = createClient({
 });
 
 export async function initDb() {
-  await db.executeMultiple(`
-    PRAGMA journal_mode = WAL;
-    PRAGMA foreign_keys = ON;
+  try { await db.execute('PRAGMA journal_mode = WAL'); } catch {}
+  try { await db.execute('PRAGMA foreign_keys = ON'); } catch {}
 
+  await db.executeMultiple(`
     CREATE TABLE IF NOT EXISTS draws (
       id           INTEGER PRIMARY KEY AUTOINCREMENT,
       name         TEXT    NOT NULL,
