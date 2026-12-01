@@ -1,40 +1,42 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="de">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Check Assignment — Secret Clause</title>
+  <title>Secret Clause</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <div class="page">
-  <div class="logo"><div class="pine">🎄</div><h1>Secret Clause</h1></div>
+  <div class="logo"><div class="pine">🎅</div><h1>Secret Clause</h1></div>
 
   <div class="card" id="step1">
-    <div class="card-title">Check your assignment</div>
-    <p style="font-size:0.875rem;color:var(--muted);margin-bottom:1.25rem">Enter the phone number you used to join. We'll send you a one-time code.</p>
-    <label for="phone">Phone number</label>
-    <input type="tel" id="phone" placeholder="e.g. +41 79 123 45 67" autocomplete="tel">
-    <button class="btn btn-primary" id="sendBtn" onclick="sendOtp()">Send code</button>
+    <div class="card-title" data-i18n="check_title"></div>
+    <p style="font-size:0.875rem;color:var(--muted);margin-bottom:1.25rem" data-i18n="check_desc"></p>
+    <label for="phone" data-i18n="check_phone"></label>
+    <input type="tel" id="phone" data-i18n-ph="check_phone_ph" placeholder="" autocomplete="tel">
+    <button class="btn btn-primary" id="sendBtn" onclick="sendOtp()" data-i18n="check_send"></button>
     <div id="msg1"></div>
   </div>
 
   <div class="card" id="step2" hidden>
-    <div class="card-title">Enter your code</div>
-    <p style="font-size:0.875rem;color:var(--muted);margin-bottom:1.25rem">We sent a 6-digit code to <strong id="phoneSent"></strong>. It expires in 10 minutes.</p>
-    <label for="code">One-time code</label>
+    <div class="card-title" data-i18n="check_code_title"></div>
+    <p style="font-size:0.875rem;color:var(--muted);margin-bottom:1.25rem">
+      <span data-i18n="check_code_sent_a"></span><strong id="phoneSent"></strong><span data-i18n="check_code_sent_b"></span>
+    </p>
+    <label for="code" data-i18n="check_code_label"></label>
     <input type="text" id="code" placeholder="123456" maxlength="6" inputmode="numeric" autocomplete="one-time-code">
-    <button class="btn btn-primary" id="verifyBtn" onclick="verify()">View my assignment</button>
-    <button class="btn btn-ghost" style="width:100%;margin-top:0.5rem" onclick="back()">← Try a different number</button>
+    <button class="btn btn-primary" id="verifyBtn" onclick="verify()" data-i18n="check_verify"></button>
+    <button class="btn btn-ghost" style="width:100%;margin-top:0.5rem" onclick="back()" data-i18n="check_back"></button>
     <div id="msg2"></div>
   </div>
 </div>
 
+<script src="/i18n.js"></script>
 <script>
   let submittedPhone = '';
 
-  // Check for existing session cookie first
   async function checkSession() {
     try {
       const r = await fetch('/api/me');
@@ -49,10 +51,10 @@
     const btn = document.getElementById('sendBtn');
     const msg = document.getElementById('msg1');
     const phone = document.getElementById('phone').value.trim();
-    if (!phone) { msg.className = 'msg msg-error'; msg.textContent = 'Please enter your phone number.'; return; }
+    if (!phone) { msg.className = 'msg msg-error'; msg.textContent = t('check_enter_phone'); return; }
 
     btn.disabled = true;
-    btn.innerHTML = '<span class="spinner"></span> Sending…';
+    btn.innerHTML = `<span class="spinner"></span> ${t('check_sending')}`;
     msg.textContent = '';
 
     try {
@@ -69,10 +71,9 @@
       document.getElementById('step2').hidden = false;
       document.getElementById('phoneSent').textContent = phone;
 
-      // Test mode: show code inline
       if (data.testCode) {
         document.getElementById('msg2').className = 'msg msg-success';
-        document.getElementById('msg2').textContent = `[Test] Your code: ${data.testCode}`;
+        document.getElementById('msg2').textContent = `[Test] ${data.testCode}`;
         document.getElementById('code').value = data.testCode;
       }
 
@@ -81,7 +82,7 @@
       msg.className = 'msg msg-error';
       msg.textContent = err.message;
       btn.disabled = false;
-      btn.textContent = 'Send code';
+      btn.textContent = t('check_send');
     }
   }
 
@@ -89,10 +90,10 @@
     const btn = document.getElementById('verifyBtn');
     const msg = document.getElementById('msg2');
     const code = document.getElementById('code').value.trim();
-    if (!code) { msg.className = 'msg msg-error'; msg.textContent = 'Please enter the code.'; return; }
+    if (!code) { msg.className = 'msg msg-error'; msg.textContent = t('check_enter_code'); return; }
 
     btn.disabled = true;
-    btn.innerHTML = '<span class="spinner"></span> Verifying…';
+    btn.innerHTML = `<span class="spinner"></span> ${t('check_verifying')}`;
     msg.textContent = '';
 
     try {
@@ -108,7 +109,7 @@
       msg.className = 'msg msg-error';
       msg.textContent = err.message;
       btn.disabled = false;
-      btn.textContent = 'View my assignment';
+      btn.textContent = t('check_verify');
     }
   }
 
@@ -116,7 +117,7 @@
     document.getElementById('step2').hidden = true;
     document.getElementById('step1').hidden = false;
     document.getElementById('sendBtn').disabled = false;
-    document.getElementById('sendBtn').textContent = 'Send code';
+    document.getElementById('sendBtn').textContent = t('check_send');
   }
 
   document.addEventListener('keydown', e => {

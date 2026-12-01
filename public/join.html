@@ -1,26 +1,27 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="de">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Join — Secret Clause</title>
+  <title>Secret Clause</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <div class="page">
-  <div class="logo"><div class="pine">🎄</div><h1>Secret Clause</h1></div>
+  <div class="logo"><div class="pine">🎅</div><h1>Secret Clause</h1></div>
   <div class="card" id="mainCard">
-    <div style="text-align:center;color:var(--muted);padding:1rem 0"><span class="spinner"></span> Loading…</div>
+    <div style="text-align:center;color:var(--muted);padding:1rem 0"><span class="spinner"></span> <span data-i18n="loading"></span></div>
   </div>
 </div>
 
+<script src="/i18n.js"></script>
 <script>
   const slug = location.pathname.split('/').pop();
 
   async function load() {
     const r = await fetch(`/api/draws/${slug}`);
-    if (!r.ok) { document.getElementById('mainCard').innerHTML = '<p style="color:var(--red)">Draw not found.</p>'; return; }
+    if (!r.ok) { document.getElementById('mainCard').innerHTML = `<p style="color:var(--red)">${t('draw_not_found')}</p>`; return; }
     const data = await r.json();
 
     if (data.invite_mode === 'strict') {
@@ -28,7 +29,7 @@
         <div style="text-align:center;padding:0.5rem 0">
           <div style="font-size:2rem;margin-bottom:0.75rem">🔒</div>
           <p style="font-family:'Playfair Display',serif;font-size:1.1rem">${esc(data.name)}</p>
-          <p style="color:var(--muted);font-size:0.875rem;margin-top:0.5rem">This draw is by invitation only. Ask ${esc(data.owner_name)} to add you.</p>
+          <p style="color:var(--muted);font-size:0.875rem;margin-top:0.5rem">${th('join_strict', {owner: data.owner_name})}</p>
         </div>`;
       return;
     }
@@ -36,8 +37,8 @@
     if (data.drawn_at) {
       document.getElementById('mainCard').innerHTML = `
         <p style="text-align:center;color:var(--muted);padding:0.5rem 0">
-          <strong>${esc(data.name)}</strong> has already been drawn.<br><br>
-          <a href="/check" style="color:var(--green)">Check your assignment →</a>
+          <strong>${esc(data.name)}</strong> — ${th('join_already_drawn', {name: data.name})}<br><br>
+          <a href="/check" style="color:var(--green)">${t('join_check')}</a>
         </p>`;
       return;
     }
@@ -46,22 +47,22 @@
     const members = membersRes.ok ? await membersRes.json() : [];
 
     document.getElementById('mainCard').innerHTML = `
-      <div class="card-title">Join ${esc(data.name)}</div>
+      <div class="card-title">${th('join_title', {name: data.name})}</div>
       <p style="font-size:0.875rem;color:var(--muted);margin-bottom:1.25rem">
-        Organised by ${esc(data.owner_name)}. Enter your name and phone to join — you'll get an SMS when the draw happens.
+        ${th('join_desc', {owner: data.owner_name})}
       </p>
       ${members.length ? `
         <div style="margin-bottom:1rem">
-          <label>Who's in so far (${members.length})</label>
+          <label>${t('join_whos_in').replace('{n}', members.length)}</label>
           <div style="display:flex;flex-wrap:wrap;gap:0.4rem;margin-top:0.25rem">
             ${members.map(m => `<span class="badge badge-green">${esc(m)}</span>`).join('')}
           </div>
         </div>` : ''}
-      <label for="name">Your name</label>
-      <input type="text" id="name" placeholder="e.g. Anna" maxlength="40" autocomplete="given-name">
-      <label for="phone">Phone number (with country code)</label>
-      <input type="tel" id="phone" placeholder="e.g. +41 79 123 45 67" autocomplete="tel">
-      <button class="btn btn-primary" id="joinBtn" onclick="join()">Join draw</button>
+      <label for="name">${t('join_your_name')}</label>
+      <input type="text" id="name" placeholder="${t('join_name_ph')}" maxlength="40" autocomplete="given-name">
+      <label for="phone">${t('join_phone')}</label>
+      <input type="tel" id="phone" placeholder="${t('join_phone_ph')}" autocomplete="tel">
+      <button class="btn btn-primary" id="joinBtn" onclick="join()">${t('join_btn')}</button>
       <div id="msg"></div>
     `;
   }
@@ -71,10 +72,10 @@
     const msg = document.getElementById('msg');
     const name = document.getElementById('name').value.trim();
     const phone = document.getElementById('phone').value.trim();
-    if (!name || !phone) { msg.className = 'msg msg-error'; msg.textContent = 'Please fill in both fields.'; return; }
+    if (!name || !phone) { msg.className = 'msg msg-error'; msg.textContent = t('join_fill_both'); return; }
 
     btn.disabled = true;
-    btn.innerHTML = '<span class="spinner"></span> Joining…';
+    btn.innerHTML = `<span class="spinner"></span> ${t('join_joining')}`;
 
     try {
       const r = await fetch(`/api/draws/${slug}/join`, {
@@ -88,20 +89,19 @@
       document.getElementById('mainCard').innerHTML = `
         <div style="text-align:center;padding:1rem 0">
           <div style="font-size:2.5rem;margin-bottom:0.75rem">🎁</div>
-          <p style="font-family:'Playfair Display',serif;font-size:1.3rem;color:var(--green)">You're in, ${esc(name)}!</p>
-          <p style="color:var(--muted);font-size:0.875rem;margin-top:0.5rem">You'll get an SMS at ${esc(phone)} when the draw happens.</p>
-          <p style="margin-top:1.5rem"><a href="/check" style="font-size:0.875rem;color:var(--muted)">Check assignment later →</a></p>
+          <p style="font-family:'Playfair Display',serif;font-size:1.3rem;color:var(--green)">${th('join_success', {name})}</p>
+          <p style="color:var(--muted);font-size:0.875rem;margin-top:0.5rem">${th('join_sms_notice', {phone})}</p>
+          <p style="margin-top:1.5rem"><a href="/check" style="font-size:0.875rem;color:var(--muted)">${t('join_check_later')}</a></p>
         </div>`;
     } catch (err) {
       msg.className = 'msg msg-error';
       msg.textContent = err.message;
       btn.disabled = false;
-      btn.textContent = 'Join draw';
+      btn.textContent = t('join_btn');
     }
   }
 
   document.addEventListener('keydown', e => { if (e.key === 'Enter') join?.(); });
-  function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
   load();
 </script>

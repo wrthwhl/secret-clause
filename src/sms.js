@@ -14,17 +14,17 @@ export async function sendSms(to, body) {
 }
 
 export function assignmentMessage(receiverName, viewUrl) {
-  return `🎁 Secret Clause: you're giving to ${receiverName}! View your assignment any time: ${viewUrl}`;
+  return `🎅 Secret Clause: Du schenkst ${receiverName}! Sieh deine Zuteilung jederzeit: ${viewUrl}`;
 }
 
 export function otpMessage(code) {
-  return `Your Secret Clause code is ${code}. It expires in 10 minutes.`;
+  return `Dein Secret-Clause-Code lautet ${code}. Er läuft in 10 Minuten ab.`;
 }
 
 export function inviteMessage(ownerName, drawName, acceptUrl) {
-  return `🎄 ${ownerName} invited you to join their Secret Clause draw "${drawName}". Accept your invitation: ${acceptUrl}`;
+  return `🎄 ${ownerName} hat dich zur Verlosung „${drawName}" eingeladen. Einladung annehmen: ${acceptUrl}`;
 }
 
 export function addedMessage(ownerName, drawName) {
-  return `🎄 ${ownerName} added you to their Secret Clause draw "${drawName}". You'll receive your assignment by SMS when the draw happens.`;
+  return `🎄 ${ownerName} hat dich zur Verlosung „${drawName}" hinzugefügt. Du erhältst deine Zuteilung per SMS nach der Auslosung.`;
 }

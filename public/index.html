@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="de">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -31,7 +31,6 @@
     }
     .field input[type="text"] { margin-bottom: 0; }
 
-    /* mode cards — side by side */
     .mode-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
     .mode-card {
       position: relative;
@@ -51,7 +50,6 @@
     .mode-desc { font-size: 0.73rem; color: var(--muted); line-height: 1.4; }
     .mode-card:has(input:checked) .mode-desc { color: var(--green); opacity: 0.8; }
 
-    /* passphrase with icon prefix */
     .input-icon-wrap {
       display: flex; align-items: center;
       border: 1px solid var(--border); border-radius: 8px;
@@ -72,7 +70,6 @@
     }
     .input-icon-wrap input::placeholder { color: var(--muted); }
 
-    /* test toggle — dashed, subtle */
     .test-toggle {
       display: flex; align-items: center; gap: 0.6rem;
       padding: 0.6rem 0.75rem; border-radius: 8px;
@@ -84,7 +81,6 @@
     .test-label { font-size: 0.8rem; color: var(--muted); }
     .test-toggle:has(input:checked) .test-label { color: var(--gold); }
 
-    /* check link at bottom */
     .check-link {
       display: flex; align-items: center; justify-content: center;
       gap: 0.5rem; padding: 0.8rem 1rem;
@@ -101,67 +97,66 @@
   <div class="hero">
     <span class="hero-icon">🎅</span>
     <h1>Secret Clause</h1>
-    <p>Secret Santa, done right</p>
+    <p data-i18n="tagline"></p>
   </div>
 
   <div class="card">
-    <div class="card-title" style="margin-bottom: 1.25rem;">Start a new draw</div>
+    <div class="card-title" style="margin-bottom: 1.25rem;" data-i18n="home_title"></div>
 
     <div class="form-stack">
 
       <div class="field">
-        <label for="drawName">Draw name</label>
-        <input type="text" id="drawName" placeholder="e.g. Kunz Family Christmas 2025" maxlength="60" autocomplete="off">
+        <label for="drawName" data-i18n="home_draw_name"></label>
+        <input type="text" id="drawName" data-i18n-ph="home_draw_name_ph" placeholder="" maxlength="60" autocomplete="off">
       </div>
 
       <div class="field">
-        <label for="ownerName">Your name</label>
-        <input type="text" id="ownerName" placeholder="e.g. Marco" maxlength="40" autocomplete="given-name">
+        <label for="ownerName" data-i18n="home_your_name"></label>
+        <input type="text" id="ownerName" data-i18n-ph="home_your_name_ph" placeholder="" maxlength="40" autocomplete="given-name">
       </div>
 
       <div class="field">
-        <label>Who can join?</label>
+        <label data-i18n="home_who_joins"></label>
         <div class="mode-grid">
           <label class="mode-card">
             <input type="radio" name="inviteMode" value="relaxed" checked>
             <span class="mode-icon">🔗</span>
-            <span class="mode-title">Open link</span>
-            <span class="mode-desc">Anyone with the link can join</span>
+            <span class="mode-title" data-i18n="home_mode_open"></span>
+            <span class="mode-desc" data-i18n="home_mode_open_desc"></span>
           </label>
           <label class="mode-card">
             <input type="radio" name="inviteMode" value="strict">
             <span class="mode-icon">✉️</span>
-            <span class="mode-title">Invite only</span>
-            <span class="mode-desc">You add each person by hand</span>
+            <span class="mode-title" data-i18n="home_mode_strict"></span>
+            <span class="mode-desc" data-i18n="home_mode_strict_desc"></span>
           </label>
         </div>
       </div>
 
       <div class="field">
-        <label for="creationSecret">Passphrase</label>
+        <label for="creationSecret" data-i18n="home_passphrase"></label>
         <div class="input-icon-wrap">
           <span class="input-prefix">🔑</span>
-          <input type="password" id="creationSecret" placeholder="Required to create a draw" autocomplete="off">
+          <input type="password" id="creationSecret" data-i18n-ph="home_passphrase_ph" placeholder="" autocomplete="off">
         </div>
       </div>
 
       <label class="test-toggle" for="isTest">
         <input type="checkbox" id="isTest">
-        <span class="test-label">🧪 Test draw — no real SMS, duplicate phones OK</span>
+        <span class="test-label" data-i18n="home_test"></span>
       </label>
 
-      <button class="btn btn-primary" id="createBtn" onclick="create()">Create draw</button>
+      <button class="btn btn-primary" id="createBtn" onclick="create()" data-i18n="home_create"></button>
       <div id="msg"></div>
 
     </div>
   </div>
 
-  <a href="/check" class="check-link">
-    Already a participant? Check your assignment →
-  </a>
+  <a href="/check" class="check-link" data-i18n="home_participant_link"></a>
 
 </div>
 
+<script src="/i18n.js"></script>
 <script>
   async function create() {
     const btn = document.getElementById('createBtn');
@@ -174,12 +169,12 @@
 
     if (!name || !owner) {
       msg.className = 'msg msg-error';
-      msg.textContent = 'Please fill in both fields.';
+      msg.textContent = t('home_fill_both');
       return;
     }
 
     btn.disabled = true;
-    btn.innerHTML = '<span class="spinner"></span> Creating…';
+    btn.innerHTML = `<span class="spinner"></span> ${t('home_creating')}`;
     msg.textContent = '';
 
     try {
@@ -196,7 +191,7 @@
       msg.className = 'msg msg-error';
       msg.textContent = err.message;
       btn.disabled = false;
-      btn.textContent = 'Create draw';
+      btn.textContent = t('home_create');
     }
   }
 
