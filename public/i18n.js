@@ -99,6 +99,7 @@
       sms_err_21614: "This number can't receive SMS.",
       sms_err_21610: 'This number has unsubscribed from SMS (replied STOP).',
       sms_err_20003: "The SMS service rejected the app's credentials.",
+      sms_err_70051: "The SMS service rejected the app's API key.",
 
       // my draws
       my_draws_title: 'My draws',
@@ -271,6 +272,7 @@
       sms_err_21614: 'Diese Nummer kann keine SMS empfangen.',
       sms_err_21610: 'Diese Nummer hat SMS abbestellt (mit STOP geantwortet).',
       sms_err_20003: 'Der SMS-Dienst hat die Zugangsdaten der App abgelehnt.',
+      sms_err_70051: 'Der SMS-Dienst hat den API-Schlüssel der App abgelehnt.',
 
       // my draws
       my_draws_title: 'Meine Verlosungen',

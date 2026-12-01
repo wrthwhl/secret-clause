@@ -65,7 +65,7 @@
 
   const lastEntry = (p) => p.smsLog?.[p.smsLog.length - 1];
   // Twilio codes that point at the SMS account setup rather than the recipient's number.
-  const ACCOUNT_ERRORS = new Set(['20003', '21608', '21408']);
+  const ACCOUNT_ERRORS = new Set(['20003', '70051', '21608', '21408']);
   const hasFailedSms = (p) => lastEntry(p)?.status === 'failed';
 
   function renderTopLinks(data) {
