@@ -9,6 +9,8 @@
 [functions]
   node_bundler = "esbuild"
   external_node_modules = ["@libsql/client", "@libsql/linux-x64-gnu", "@libsql/linux-arm64-gnu", "twilio"]
+  # The round and invite pages are served by the function, with link-preview tags filled in.
+  included_files = ["public/*.html"]
 
 [[redirects]]
   from = "/draws"
@@ -20,9 +22,10 @@
   to = "/admin.html"
   status = 200
 
+# Served by the function so link previews show the round's name (see src/app.js).
 [[redirects]]
   from = "/draws/:slug"
-  to = "/round.html"
+  to = "/.netlify/functions/server"
   status = 200
 
 # Short alias used in SMS links; browsers keep the "#k=…" part through the redirect.
@@ -49,8 +52,8 @@
   status = 200
 
 [[redirects]]
-  from = "/join/*"
-  to = "/join.html"
+  from = "/join/:slug"
+  to = "/.netlify/functions/server"
   status = 200
 
 [[redirects]]

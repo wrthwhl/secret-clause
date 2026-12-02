@@ -2,6 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import { join } from 'path';
+import { readFile } from 'fs/promises';
 import { db, tokenExpiry } from './db.js';
 import { nanoid } from 'nanoid';
 import { drawAssignments } from './draw.js';
@@ -837,10 +838,74 @@ app.get('/api/me', async (req, res) => {
 const page = (file) => (_, res) => res.sendFile(join(process.cwd(), 'public', file));
 const query = (req) => (req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : '');
 
+// ── Link previews ──────────────────────────────────────────────────────────
+// WhatsApp, iMessage and co. don't run JS, so the round and invite pages are served with their
+// preview tags filled in: the round's name and organiser, and one of five preview images. A round
+// always gets the same image, since apps cache a link's preview the first time they see it.
+
+const PREVIEW_IMAGES = 5;
+const templates = new Map();
+
+async function pageTemplate(file) {
+  if (!templates.has(file)) {
+    let html;
+    try {
+      html = await readFile(join(process.cwd(), 'public', file), 'utf8');
+    } catch {
+      // In case the function bundle lacks the page: fetch the static copy the site serves anyway.
+      html = await (await fetch(`${BASE_URL}/${file}`)).text();
+    }
+    templates.set(file, html);
+  }
+  return templates.get(file);
+}
+
+const attr = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+export function previewImage(slug) {
+  let h = 0;
+  for (const c of slug) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return `${BASE_URL}/og/${(h % PREVIEW_IMAGES) + 1}.png`;
+}
+
+function withPreview(html, { title, description, image }) {
+  const set = (re, value) => { html = html.replace(re, `$1${attr(value)}$2`); };
+  set(/(<title>)[^<]*(<\/title>)/, `${title} · Secret Clause`);
+  set(/(<meta name="description" content=")[^"]*(")/, description);
+  set(/(<meta property="og:title" content=")[^"]*(")/, title);
+  set(/(<meta property="og:description" content=")[^"]*(")/, description);
+  set(/(<meta property="og:image" content=")[^"]*(")/, image);
+  return html;
+}
+
+const previews = {
+  'join.html': (d) => ({
+    title: `${d.owner_name} lädt dich zum Wichteln ein 🎄`,
+    description: `Wichtelrunde „${d.name}“. Trag dich ein, und nach der Auslosung erfährst du, wen du beschenkst.`,
+  }),
+  'round.html': (d) => ({
+    title: `Wichtelrunde „${d.name}“ 🎁`,
+    description: `Organisiert von ${d.owner_name}. Hier siehst du deine Einladung und nach der Auslosung, wen du beschenkst.`,
+  }),
+};
+
+const roundPage = (file) => async (req, res) => {
+  let html;
+  try {
+    html = await pageTemplate(file);
+    const { rows } = await db.execute({ sql: 'SELECT name, owner_name FROM draws WHERE slug = ?', args: [req.params.slug] });
+    if (rows[0]?.owner_name) html = withPreview(html, { ...previews[file](rows[0]), image: previewImage(req.params.slug) });
+  } catch (err) {
+    console.error('preview error:', err.message);
+    if (!html) return page(file)(req, res);
+  }
+  res.type('html').send(html);
+};
+
 app.get('/draws',              page('my-draws.html'));
-app.get('/draws/:slug',        page('round.html'));
+app.get('/draws/:slug',        roundPage('round.html'));
 app.get('/draws/:slug/admin',  page('admin.html'));
-app.get('/join/:slug',         page('join.html'));
+app.get('/join/:slug',         roundPage('join.html'));
 
 // Older addresses, kept working. Browsers carry the '#k=…' part of /r/ links through the redirect.
 app.get('/r/:slug',            (req, res) => res.redirect(301, `/draws/${encodeURIComponent(req.params.slug)}`));

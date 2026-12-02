@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest';
 import request from 'supertest';
 import { db, initDb } from '../src/db.js';
-import app from '../src/app.js';
+import app, { previewImage } from '../src/app.js';
 
 // Replace sendSms with a spy — keeps real message formatters, blocks actual HTTP calls.
 vi.mock('../src/sms.js', async (importOriginal) => {
@@ -1211,6 +1211,39 @@ describe('Unified login: my-draws for organisers and participants', () => {
       expect(r.status, from).toBe(301);
       expect(r.headers.location, from).toBe(to);
     }
+  });
+});
+
+// ── Link previews ──────────────────────────────────────────────────────────
+
+describe('Link previews', () => {
+  const meta = (html, prop) => html.match(new RegExp(`property="${prop}" content="([^"]*)"`))[1];
+
+  it('invite and round pages name the round and organiser in their preview tags', async () => {
+    const { inviteUrl } = await createDraw({ name: 'Familie "2026" <3', ownerName: 'Marco' });
+    const slug = inviteUrl.split('/').pop();
+
+    const join = (await request(app).get(`/join/${slug}`)).text;
+    expect(meta(join, 'og:title')).toBe('Marco lädt dich zum Wichteln ein 🎄');
+    expect(meta(join, 'og:description')).toContain('„Familie &quot;2026&quot; &lt;3“');
+
+    const round = (await request(app).get(`/draws/${slug}`)).text;
+    expect(meta(round, 'og:title')).toBe('Wichtelrunde „Familie &quot;2026&quot; &lt;3“ 🎁');
+    expect(round).toContain('<title>Wichtelrunde „Familie &quot;2026&quot; &lt;3“ 🎁 · Secret Clause</title>');
+    expect(meta(round, 'og:image')).toBe(previewImage(slug));
+    expect(meta(join, 'og:image')).toBe(previewImage(slug));
+  });
+
+  it('a round keeps one preview image, and rounds spread over all five', () => {
+    expect(previewImage('abc123xy')).toBe(previewImage('abc123xy'));
+    const images = new Set(Array.from({ length: 50 }, (_, i) => previewImage(`round${i}`)));
+    expect([...images].map(u => u.match(/\/og\/(\d)\.png$/)[1]).sort()).toEqual(['1', '2', '3', '4', '5']);
+  });
+
+  it('unknown rounds get the generic preview', async () => {
+    const r = await request(app).get('/draws/doesnotexist');
+    expect(r.status).toBe(200);
+    expect(meta(r.text, 'og:title')).toBe('Deine Wichtelrunde 🎁');
   });
 });
 
