@@ -1,7 +1,7 @@
 (function () {
   const T = {
     en: {
-      tagline: 'Secret Santa, done right',
+      tagline: 'Secret Santa, done right.',
       loading: 'Loading…',
       draw_not_found: 'Draw not found.',
 
@@ -195,7 +195,7 @@
     },
 
     de: {
-      tagline: 'Wichteln, richtig gemacht',
+      tagline: 'Wichteln, aber richtig.',
       loading: 'Wird geladen…',
       draw_not_found: 'Wichtelrunde nicht gefunden.',
 
