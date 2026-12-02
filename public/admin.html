@@ -18,8 +18,6 @@
     .top-links { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem; font-size: 0.8rem; min-height: 1.2rem; }
     .top-links a { color: var(--muted); text-decoration: none; }
     .top-links a:hover { color: var(--fg); }
-    .owner-note { color: var(--muted); }
-    .owner-note button { background: none; border: none; color: var(--green); font: inherit; cursor: pointer; padding: 0; text-decoration: underline; }
 
     .sms-alert { background: var(--red-soft); border: 1px solid var(--red); border-radius: 8px; padding: 0.7rem 0.9rem; margin-bottom: 1rem; font-size: 0.82rem; color: var(--red); }
     .sms-alert ul { list-style: none; margin: 0.4rem 0 0; padding: 0; }
@@ -52,11 +50,38 @@
 </div>
 
 <script src="/i18n.js"></script>
+<script src="/login.js"></script>
 <script>
-  const token = location.pathname.split('/').pop();
+  // /draws/<slug>/admin uses the organiser's login. Old /admin/<32-char token> links still work;
+  // old short /admin/<slug> links move to the new address.
+  const parts = location.pathname.split('/').filter(Boolean);
+  const pathId = parts[1];
+  const forwarding = parts[0] === 'admin' && pathId.length < 20;
+  if (forwarding) location.replace(`/draws/${encodeURIComponent(pathId)}/admin`);
+  let token = parts[0] === 'admin' && pathId.length >= 20 ? pathId : null;
   let drawData = null;
 
+  function renderNoAdminAccess(status) {
+    const card = document.getElementById('mainCard');
+    if (status === 401) {
+      return renderLogin(card, {
+        title: `<div style="text-align:center;padding-bottom:0.5rem"><div style="font-size:2.2rem;margin-bottom:0.6rem">🔐</div><p>${t('admin_login_title')}</p></div>`,
+        intro: t('admin_login_desc'),
+        onDone: load,
+      });
+    }
+    card.innerHTML = status === 403
+        ? `<p style="text-align:center;color:var(--muted);padding:0.75rem 0">${t('admin_not_owner')}</p>
+           <a class="btn btn-ghost" style="display:block;text-align:center;text-decoration:none" href="/draws">${t('view_new_link')}</a>`
+        : `<p style="color:var(--red)">${t('draw_not_found')}</p>`;
+  }
+
   async function load() {
+    if (!token) {
+      const a = await fetch(`/api/r/${encodeURIComponent(pathId)}/admin`);
+      if (!a.ok) return renderNoAdminAccess(a.status);
+      token = (await a.json()).adminToken;
+    }
     const r = await fetch(`/api/admin/${token}`);
     if (!r.ok) { document.getElementById('mainCard').innerHTML = `<p style="color:var(--red)">${t('draw_not_found')}</p>`; return; }
     drawData = await r.json();
@@ -66,19 +91,18 @@
   const lastEntry = (p) => p.smsLog?.[p.smsLog.length - 1];
   // Twilio codes that point at the SMS account setup rather than the recipient's number.
   const ACCOUNT_ERRORS = new Set(['20003', '70051', '21608', '21408']);
-  const hasFailedSms = (p) => lastEntry(p)?.status === 'failed';
+  const INVITE_EVENTS = new Set(['invite', 'invite_resent', 'check_invite']);
+  // A failed invitation no longer matters once the person has accepted (e.g. through a link you sent).
+  const hasFailedSms = (p) => {
+    const last = lastEntry(p);
+    return last?.status === 'failed' && !(p.status === 'confirmed' && INVITE_EVENTS.has(last.event));
+  };
 
   function renderTopLinks(data) {
     const el = document.getElementById('topLinks');
-    const back = data.loggedIn ? `<a href="/my-draws">${t('admin_back_my_draws')}</a>` : '<span></span>';
-    let note = '';
-    if (data.loggedIn && data.owner === 'none') {
-      note = `<span class="owner-note">${t('admin_not_linked')} <button id="claimBtn">${t('admin_link_btn')}</button></span>`;
-    } else if (data.owner === 'you') {
-      note = `<span class="owner-note">${t('admin_linked')}</span>`;
-    }
-    el.innerHTML = back + note;
-    document.getElementById('claimBtn')?.addEventListener('click', claimDraw);
+    el.innerHTML = data.loggedIn
+      ? `<a href="/draws">${t('admin_back_my_draws')}</a>${data.myViewUrl ? `<a href="${esc(data.myViewUrl)}">${t('admin_my_assignment')}</a>` : ''}`
+      : '';
   }
 
   function renderAlert(data, drawn) {
@@ -120,14 +144,8 @@
       ${data.isTest ? `<div class="test-banner">${t('admin_test_banner')}</div>` : ''}
       ${renderAlert(data, drawn)}
 
-      ${!isStrict ? `
-        <div style="margin-bottom:1rem">
-          <label>${t('admin_invite_link_label')}</label>
-          <div class="link-box">
-            <span id="inviteUrl">${esc(data.inviteUrl)}</span>
-            <button class="btn btn-ghost btn-copy" onclick="copy('inviteUrl')">${t('admin_copy')}</button>
-          </div>
-        </div>` : ''}
+      ${!isStrict ? linkBox('inviteUrl', t('admin_invite_link_label'), data.inviteUrl) : ''}
+      ${linkBox('roundUrl', t('admin_round_link_label'), `${location.origin}/draws/${data.slug}`, t('admin_round_link_hint'))}
 
       <div class="divider"></div>
 
@@ -250,13 +268,6 @@
     if (reload) setTimeout(() => { msg.textContent = ''; load(); }, 1200);
   }
 
-  async function claimDraw() {
-    const r = await fetch(`/api/admin/${token}/claim`, { method: 'POST' });
-    const data = await r.json();
-    if (!r.ok) return alert(data.error);
-    load();
-  }
-
   async function deleteParticipant(participantId, name) {
     if (!confirm(t('admin_remove_confirm').replace('{name}', name))) return;
     try {
@@ -342,9 +353,34 @@
     }
   }
 
-  function copy(id) { navigator.clipboard.writeText(document.getElementById(id).textContent).catch(() => {}); }
+  function linkBox(id, label, url, hint = '') {
+    return `
+      <div style="margin-bottom:1rem">
+        <label>${label}</label>
+        <div class="link-box">
+          <span id="${id}">${esc(url)}</span>
+          <button class="btn btn-ghost btn-copy" onclick="copy('${id}', this)">${t('admin_copy')}</button>
+          ${navigator.share ? `<button class="btn btn-ghost btn-copy" onclick="share('${id}')">${t('admin_share')}</button>` : ''}
+        </div>
+        ${hint ? `<p style="font-size:0.75rem;color:var(--muted);margin-top:0.35rem">${hint}</p>` : ''}
+      </div>`;
+  }
 
-  load();
+  function copy(id, btn) {
+    navigator.clipboard.writeText(document.getElementById(id).textContent)
+      .then(() => {
+        btn.textContent = t('admin_copied');
+        setTimeout(() => { btn.textContent = t('admin_copy'); }, 2000);
+      })
+      .catch(() => window.prompt(t('admin_copy'), document.getElementById(id).textContent));
+  }
+
+  // Native share sheet (WhatsApp, Signal, Mail…) where the browser offers one.
+  function share(id) {
+    navigator.share({ title: drawData.name, url: document.getElementById(id).textContent }).catch(() => {});
+  }
+
+  if (!forwarding) load();
 </script>
 </body>
 </html>

@@ -11,13 +11,41 @@
   external_node_modules = ["@libsql/client", "@libsql/linux-x64-gnu", "@libsql/linux-arm64-gnu", "twilio"]
 
 [[redirects]]
-  from = "/admin/*"
+  from = "/draws"
+  to = "/my-draws.html"
+  status = 200
+
+[[redirects]]
+  from = "/draws/:slug/admin"
   to = "/admin.html"
   status = 200
 
 [[redirects]]
+  from = "/draws/:slug"
+  to = "/round.html"
+  status = 200
+
+# Short alias used in SMS links; browsers keep the "#k=…" part through the redirect.
+[[redirects]]
+  from = "/r/:slug"
+  to = "/draws/:slug"
+  status = 301
+
+[[redirects]]
   from = "/my-draws"
-  to = "/my-draws.html"
+  to = "/draws"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/check"
+  to = "/draws"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/admin/*"
+  to = "/admin.html"
   status = 200
 
 [[redirects]]

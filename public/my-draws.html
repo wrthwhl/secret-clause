@@ -8,14 +8,13 @@
   <link rel="stylesheet" href="/style.css">
   <style>
     .meta-row { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.25rem; }
-    .draw-list-item { display: flex; align-items: center; gap: 0.5rem; padding: 0.7rem 0.8rem; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 0.5rem; text-decoration: none; color: inherit; transition: border-color 0.15s, background 0.15s; }
-    .draw-list-item:hover { border-color: var(--green); background: var(--green-soft); }
-    .draw-list-item .meta { font-size: 0.75rem; color: var(--muted); }
-    .draw-list-item .warn { color: var(--red); }
-    .text-btn { background: none; border: none; padding: 0; font: inherit; font-size: 0.8rem; color: var(--muted); cursor: pointer; text-decoration: underline; }
-    .text-btn:hover { color: var(--fg); }
-    .text-btn:disabled { opacity: 0.5; cursor: default; text-decoration: none; }
-    .row-links { display: flex; justify-content: space-between; margin-top: 0.75rem; }
+    .draw-item { padding: 0.75rem 0.85rem; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 0.5rem; }
+    .draw-item .head { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+    .draw-item .title { font-weight: 500; flex: 1; min-width: 8rem; }
+    .draw-item .meta { font-size: 0.75rem; color: var(--muted); margin-top: 0.2rem; }
+    .draw-item .warn { color: var(--red); }
+    .draw-item .actions { display: flex; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.55rem; }
+    .draw-item .actions .btn { width: auto; font-size: 0.78rem; padding: 0.35rem 0.75rem; text-decoration: none; }
   </style>
 </head>
 <body>
@@ -27,10 +26,13 @@
 </div>
 
 <script src="/i18n.js"></script>
+<script src="/login.js"></script>
 <script>
   document.title = `${t('my_draws_title')} — Secret Clause`;
   const card = document.getElementById('mainCard');
-  let loginPhone = '';
+  // Old /my-draws?draw=<id> links meant "this round": rounds now have their own address.
+  const legacySlug = new URLSearchParams(location.search).get('draw');
+  if (legacySlug) location.replace(`/draws/${encodeURIComponent(legacySlug)}`);
 
   async function postJson(url, body) {
     const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
@@ -39,16 +41,52 @@
     return data;
   }
 
-  function showMsg(kind, text) {
-    const msg = document.getElementById('loginMsg');
-    msg.className = `msg msg-${kind}`;
-    msg.textContent = text;
-  }
-
   async function load() {
     const r = await fetch('/api/my-draws');
-    if (r.status === 401) return renderPhoneStep();
+    if (r.status === 401) {
+      return renderLogin(card, {
+        title: `<div class="card-title" style="margin-bottom:0.5rem">${t('my_draws_title')}</div>`,
+        intro: t('my_draws_login_desc'),
+        footer: `<div class="row-links"><a href="/" class="text-btn">${t('my_draws_back_home')}</a></div>`,
+        onDone: load,
+      });
+    }
     renderList(await r.json());
+  }
+
+  function statusLine(d) {
+    const p = d.participant;
+    const parts = [];
+    if (d.owner) parts.push(t(p ? 'my_draws_role_both' : 'my_draws_role_owner'));
+    if (p) {
+      if (p.viewUrl) parts.push(t('my_draws_p_drawn'));
+      else if (p.status === 'pending' && d.drawnAt) parts.push(t('my_draws_p_missed'));
+      else if (p.status === 'pending') parts.push(t('my_draws_p_invited'));
+      else parts.push(t('my_draws_p_waiting'));
+    }
+    if (d.owner) parts.push(th('my_draws_count', { n: d.owner.confirmedCount }));
+    let html = parts.map(esc).join(' · ');
+    if (d.owner?.failedCount) html += ` · <span class="warn">⚠️ ${th('my_draws_failed', { n: d.owner.failedCount })}</span>`;
+    return html;
+  }
+
+  function renderItem(d) {
+    const p = d.participant;
+    const actions = [
+      p?.viewUrl && `<a class="btn btn-primary" href="${esc(p.viewUrl)}">${t('my_draws_view')}</a>`,
+      p?.acceptUrl && `<a class="btn btn-primary" href="${esc(p.acceptUrl)}">${t('my_draws_accept')}</a>`,
+      d.owner && `<a class="btn btn-ghost" href="${esc(d.owner.adminUrl)}">${t('my_draws_manage')}</a>`,
+    ].filter(Boolean);
+    return `
+      <div class="draw-item">
+        <div class="head">
+          <span class="title">${esc(d.name)}</span>
+          ${d.isTest ? `<span class="badge badge-gold">${t('badge_test')}</span>` : ''}
+          <span class="badge ${d.drawnAt ? 'badge-green' : 'badge-gold'}">${d.drawnAt ? t('admin_badge_drawn') : t('admin_badge_open')}</span>
+        </div>
+        <div class="meta">${statusLine(d)}</div>
+        ${actions.length ? `<div class="actions">${actions.join('')}</div>` : ''}
+      </div>`;
   }
 
   function renderList(data) {
@@ -60,96 +98,13 @@
       <p style="font-size:0.8rem;color:var(--muted);margin-bottom:1rem">${th('my_draws_logged_in_as', { phone: data.phone })}</p>
       ${data.draws.length === 0
         ? `<p style="text-align:center;color:var(--muted);font-size:0.875rem;padding:0.5rem 0 0.75rem">${t('my_draws_empty')}</p>`
-        : data.draws.map(d => `
-            <a class="draw-list-item" href="${esc(d.adminUrl)}">
-              <div style="flex:1;min-width:0">
-                <div style="font-weight:500">${esc(d.name)}</div>
-                <div class="meta">${th('my_draws_count', { n: d.confirmedCount })}${d.failedCount ? ` · <span class="warn">⚠️ ${th('my_draws_failed', { n: d.failedCount })}</span>` : ''}</div>
-              </div>
-              ${d.isTest ? `<span class="badge badge-gold">${t('badge_test')}</span>` : ''}
-              <span class="badge ${d.drawnAt ? 'badge-green' : 'badge-gold'}">${d.drawnAt ? t('admin_badge_drawn') : t('admin_badge_open')}</span>
-            </a>`).join('')}
+        : data.draws.map(renderItem).join('')}
       <a href="/" class="btn btn-ghost" style="display:block;text-align:center;margin-top:0.75rem;text-decoration:none">${t('my_draws_new')}</a>
     `;
     document.getElementById('logoutBtn').onclick = async () => {
       await postJson('/api/owner/logout');
       load();
     };
-  }
-
-  function renderPhoneStep() {
-    card.innerHTML = `
-      <div class="card-title" style="margin-bottom:0.5rem">${t('my_draws_title')}</div>
-      <p style="font-size:0.85rem;color:var(--muted);margin-bottom:1rem">${t('my_draws_login_desc')}</p>
-      <label for="loginPhone">${t('check_phone')}</label>
-      <input type="tel" id="loginPhone" placeholder="${t('check_phone_ph')}" autocomplete="tel" value="${esc(loginPhone)}">
-      <button class="btn btn-primary" id="loginSend">${t('check_send')}</button>
-      <div id="loginMsg"></div>
-      <div class="row-links"><a href="/" class="text-btn">${t('my_draws_back_home')}</a></div>
-    `;
-    const send = async () => {
-      const phone = document.getElementById('loginPhone').value.trim();
-      const btn = document.getElementById('loginSend');
-      if (!phone) return showMsg('error', t('check_enter_phone'));
-      btn.disabled = true;
-      btn.innerHTML = `<span class="spinner"></span> ${t('check_sending')}`;
-      try {
-        await postJson('/api/owner/otp/request', { phone });
-        loginPhone = phone;
-        renderCodeStep();
-      } catch (err) {
-        showMsg('error', err.message);
-        btn.disabled = false;
-        btn.textContent = t('check_send');
-      }
-    };
-    document.getElementById('loginSend').onclick = send;
-    document.getElementById('loginPhone').addEventListener('keydown', e => { if (e.key === 'Enter') send(); });
-    document.getElementById('loginPhone').focus();
-  }
-
-  function renderCodeStep() {
-    card.innerHTML = `
-      <div class="card-title" style="margin-bottom:0.5rem">${t('check_code_title')}</div>
-      <p style="font-size:0.85rem;color:var(--muted);margin-bottom:1rem">${th('my_draws_code_sent', { phone: loginPhone })}</p>
-      <label for="loginCode">${t('check_code_label')}</label>
-      <input type="text" id="loginCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6">
-      <button class="btn btn-primary" id="loginVerify">${t('my_draws_verify')}</button>
-      <div id="loginMsg"></div>
-      <div class="row-links">
-        <button class="text-btn" id="loginBack">${t('check_back')}</button>
-        <button class="text-btn" id="loginResend">${t('code_resend')}</button>
-      </div>
-    `;
-    const verify = async () => {
-      const code = document.getElementById('loginCode').value.trim();
-      const btn = document.getElementById('loginVerify');
-      if (!code) return showMsg('error', t('check_enter_code'));
-      btn.disabled = true;
-      btn.innerHTML = `<span class="spinner"></span> ${t('check_verifying')}`;
-      try {
-        await postJson('/api/owner/otp/verify', { phone: loginPhone, code });
-        load();
-      } catch (err) {
-        showMsg('error', err.message);
-        btn.disabled = false;
-        btn.textContent = t('my_draws_verify');
-      }
-    };
-    document.getElementById('loginVerify').onclick = verify;
-    document.getElementById('loginBack').onclick = renderPhoneStep;
-    document.getElementById('loginResend').onclick = async (e) => {
-      e.target.disabled = true;
-      try {
-        await postJson('/api/owner/otp/request', { phone: loginPhone });
-        showMsg('success', t('code_resent'));
-      } catch (err) {
-        showMsg('error', err.message);
-      }
-      setTimeout(() => { e.target.disabled = false; }, 30000);
-    };
-    document.getElementById('loginCode').addEventListener('keydown', e => { if (e.key === 'Enter') verify(); });
-    document.getElementById('loginCode').focus();
   }
 
   load();

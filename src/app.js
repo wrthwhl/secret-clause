@@ -44,15 +44,61 @@ async function ownsADraw(phone) {
   return rows.length > 0;
 }
 
-async function getOwnerPhone(req) {
-  const ownerToken = req.cookies?.[OWNER_COOKIE_NAME];
-  if (!ownerToken) return null;
-  const { rows } = await db.execute({
-    sql: "SELECT phone FROM owner_sessions WHERE token = ? AND created_at > datetime('now', '-28 days')",
-    args: [ownerToken],
-  });
-  return rows.length ? rows[0].phone : null;
+async function isParticipantAnywhere(phone) {
+  const { rows } = await db.execute({ sql: 'SELECT 1 FROM participants WHERE phone = ? LIMIT 1', args: [phone] });
+  return rows.length > 0;
 }
+
+// Participant rows that should show a login-code SMS in their round's history (real rounds only).
+async function participantIdsForLog(phone) {
+  const { rows } = await db.execute({
+    sql: 'SELECT p.id FROM participants p JOIN draws d ON d.id = p.draw_id WHERE p.phone = ? AND d.is_test = 0',
+    args: [phone],
+  });
+  return rows.map(r => Number(r.id));
+}
+
+// Sessions come in two kinds: a full login (SMS code, covers every round of that phone) and a
+// link login (SMS link, participantId set, covers only that participant's round).
+async function getSession(req) {
+  const sessionToken = req.cookies?.[OWNER_COOKIE_NAME];
+  if (!sessionToken) return null;
+  const { rows } = await db.execute({
+    sql: "SELECT phone, participant_id FROM owner_sessions WHERE token = ? AND created_at > datetime('now', '-28 days')",
+    args: [sessionToken],
+  });
+  if (!rows.length) return null;
+  return { phone: rows[0].phone, participantId: rows[0].participant_id == null ? null : Number(rows[0].participant_id) };
+}
+
+// Phone of a full login only; link logins never count as organiser or list access.
+async function getSessionPhone(req) {
+  const s = await getSession(req);
+  return s && s.participantId === null ? s.phone : null;
+}
+
+async function startSession(res, phone, participantId = null) {
+  const sessionToken = nanoid(32);
+  await db.execute({
+    sql: 'INSERT INTO owner_sessions (phone, token, participant_id) VALUES (?, ?, ?)',
+    args: [phone, sessionToken, participantId],
+  });
+  res.cookie(OWNER_COOKIE_NAME, sessionToken, {
+    maxAge: COOKIE_MAX_AGE,
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+  });
+}
+
+// Page addresses: /draws (your list), /draws/<slug> (your side of a round), /draws/<slug>/admin (managing it).
+const roundUrl = (slug) => `${BASE_URL}/draws/${slug}`;
+const adminUrl = (slug) => `${BASE_URL}/draws/${slug}/admin`;
+
+// Sign-in link sent by SMS. /r/ is a short alias of /draws/ (SMS with emoji allow only 70 chars per segment).
+// The token sits after '#', so it never reaches servers, logs or link previews; the round page exchanges it
+// for a cookie and removes it from the address bar.
+const roundLink = (slug, token) => `${BASE_URL}/r/${slug}#k=${token}`;
 
 const normalisePhone = (phone) => phone.trim().replace(/\s+/g, '');
 
@@ -72,7 +118,9 @@ app.use(express.static(join(process.cwd(), 'public')));
 app.post('/api/draws', async (req, res) => {
   const { name, ownerName, isTest, inviteMode, creationSecret } = req.body;
   const CREATION_SECRET = process.env.CREATION_SECRET;
-  const ownerPhone = await getOwnerPhone(req);
+  const ownerPhone = await getSessionPhone(req);
+  // Every round has a verified owner; that login is the organiser's admin access.
+  if (!ownerPhone) return res.status(401).json({ error: 'Please verify your phone number first.' });
   // Verified organisers who already own a draw were let in by the passphrase once; don't ask again.
   if (CREATION_SECRET && creationSecret !== CREATION_SECRET && !(await ownsADraw(ownerPhone))) {
     return res.status(403).json({ error: 'Invalid passphrase.' });
@@ -88,7 +136,8 @@ app.post('/api/draws', async (req, res) => {
     args: [name.trim(), slug, adminToken, ownerName.trim(), isTest ? 1 : 0, mode, ownerPhone],
   });
   res.json({
-    adminUrl: `${BASE_URL}/admin/${adminToken}`,
+    adminUrl: adminUrl(slug),
+    adminToken,
     inviteUrl: `${BASE_URL}/join/${slug}`,
   });
 });
@@ -113,8 +162,10 @@ app.get('/api/admin/:token', async (req, res) => {
     smsLogByParticipant[row.participant_id].push({ event: row.event, status: row.status, error: row.error, sent_at: row.sent_at });
   }
 
-  const sessionPhone = await getOwnerPhone(req);
-  const owner = !draw.owner_phone ? 'none' : draw.owner_phone === sessionPhone ? 'you' : 'other';
+  const sessionPhone = await getSessionPhone(req);
+  const mine = sessionPhone && draw.drawn_at
+    ? participants.find(p => p.phone === sessionPhone && p.status === 'confirmed')
+    : null;
 
   let testLog = null;
   if (draw.is_test && draw.drawn_at) {
@@ -144,22 +195,9 @@ app.get('/api/admin/:token', async (req, res) => {
     inviteUrl: `${BASE_URL}/join/${draw.slug}`,
     participants: participants.map(p => ({ id: p.id, name: p.name, phone: p.phone, status: p.status, joined_at: p.joined_at, smsLog: smsLogByParticipant[p.id] || [] })),
     testLog,
-    owner,
     loggedIn: !!sessionPhone,
+    myViewUrl: mine ? roundUrl(draw.slug) : null,
   });
-});
-
-// Holding the admin link proves ownership; this ties a draw created before phone login to the session's phone.
-app.post('/api/admin/:token/claim', async (req, res) => {
-  const phone = await getOwnerPhone(req);
-  if (!phone) return res.status(401).json({ error: 'Not logged in.' });
-  const { rows } = await db.execute({ sql: 'SELECT id, owner_phone FROM draws WHERE admin_token = ?', args: [req.params.token] });
-  if (!rows.length) return res.status(404).json({ error: 'Draw not found.' });
-  if (rows[0].owner_phone && rows[0].owner_phone !== phone) {
-    return res.status(409).json({ error: 'This draw is already linked to another number.' });
-  }
-  await db.execute({ sql: 'UPDATE draws SET owner_phone = ? WHERE id = ?', args: [phone, rows[0].id] });
-  res.json({ success: true });
 });
 
 // Owner adds a participant
@@ -193,7 +231,7 @@ app.post('/api/admin/:token/participants', async (req, res) => {
       args: [draw.id, name.trim(), normalised, participantToken, invToken, 'pending', expiry],
     });
     const newId = Number(insertResult.lastInsertRowid);
-    const acceptUrl = `${BASE_URL}/accept/${invToken}`;
+    const acceptUrl = roundLink(draw.slug, participantToken);
     let smsFailed = false;
     if (draw.is_test) {
       console.log(`[TEST] Invite SMS to ${name} (${normalised}): ${inviteMessage(draw.owner_name, draw.name, acceptUrl)}`);
@@ -250,7 +288,7 @@ app.post('/api/admin/:token/participants/:id/notify', async (req, res) => {
   if (!pRows.length) return res.status(404).json({ error: 'Participant not found or not assigned.' });
   const p = pRows[0];
 
-  const viewUrl = `${BASE_URL}/view/${p.token}`;
+  const viewUrl = roundLink(draw.slug, p.token);
   if (draw.is_test) {
     console.log(`[TEST] Resend assignment to ${p.name}: ${assignmentMessage(p.receiver_name, viewUrl)}`);
   } else {
@@ -274,13 +312,7 @@ app.post('/api/admin/:token/participants/:id/resend', async (req, res) => {
   if (!pRows.length) return res.status(404).json({ error: 'Pending participant not found.' });
   const participant = pRows[0];
 
-  if (!participant.invite_token) {
-    const newToken = nanoid(32);
-    await db.execute({ sql: 'UPDATE participants SET invite_token = ? WHERE id = ?', args: [newToken, participant.id] });
-    participant.invite_token = newToken;
-  }
-
-  const acceptUrl = `${BASE_URL}/accept/${participant.invite_token}`;
+  const acceptUrl = roundLink(draw.slug, participant.token);
   if (draw.is_test) {
     console.log(`[TEST] Resend invite to ${participant.name} (${participant.phone}): ${inviteMessage(draw.owner_name, draw.name, acceptUrl)}`);
   } else {
@@ -323,7 +355,7 @@ app.post('/api/admin/:token/draw', async (req, res) => {
     const giver = participantMap[giverId];
     const receiver = participantMap[receiverId];
     const viewUrl = `${BASE_URL}/view/${giver.token}`;
-    const msg = assignmentMessage(receiver.name, viewUrl);
+    const msg = assignmentMessage(receiver.name, roundLink(draw.slug, giver.token));
 
     if (draw.is_test) {
       testLog.push({ giver: giver.name, receiver: receiver.name, viewUrl });
@@ -381,13 +413,7 @@ app.post('/api/draws/:slug/check-invite', async (req, res) => {
   if (draw.drawn_at) return res.json({ status: 'drawn' });
   if (participant.status === 'confirmed') return res.json({ status: 'confirmed' });
 
-  if (!participant.invite_token) {
-    const newToken = nanoid(32);
-    await db.execute({ sql: 'UPDATE participants SET invite_token = ? WHERE id = ?', args: [newToken, participant.id] });
-    participant.invite_token = newToken;
-  }
-
-  const acceptUrl = `${BASE_URL}/accept/${participant.invite_token}`;
+  const acceptUrl = roundLink(draw.slug, participant.token);
   if (draw.is_test) {
     console.log(`[TEST] check-invite resend to ${participant.name} (${normalised}): ${inviteMessage(draw.owner_name, draw.name, acceptUrl)}`);
   } else {
@@ -428,16 +454,16 @@ app.post('/api/draws/:slug/join', async (req, res) => {
 
 app.get('/api/invite/:inviteToken', async (req, res) => {
   const { rows } = await db.execute({
-    sql: `SELECT p.*, d.name AS draw_name, d.owner_name, d.drawn_at
+    sql: `SELECT p.*, d.name AS draw_name, d.slug AS draw_slug, d.owner_name, d.drawn_at
           FROM participants p JOIN draws d ON d.id = p.draw_id
           WHERE p.invite_token = ?`,
     args: [req.params.inviteToken],
   });
   if (!rows.length) return res.status(404).json({ error: 'Invalid invitation link.' });
   const p = rows[0];
-  if (p.status === 'confirmed') return res.json({ alreadyAccepted: true, name: p.name, drawName: p.draw_name });
+  if (p.status === 'confirmed') return res.json({ alreadyAccepted: true, name: p.name, drawName: p.draw_name, slug: p.draw_slug });
   if (p.drawn_at) return res.status(410).json({ error: 'This draw has already happened.' });
-  res.json({ name: p.name, drawName: p.draw_name, ownerName: p.owner_name });
+  res.json({ name: p.name, drawName: p.draw_name, ownerName: p.owner_name, slug: p.draw_slug });
 });
 
 app.post('/api/invite/:inviteToken/accept', async (req, res) => {
@@ -561,11 +587,11 @@ app.post('/api/owner/otp/request', async (req, res) => {
   if (!phone?.trim()) return res.status(400).json({ error: 'Phone number required.' });
   const normalised = normalisePhone(phone);
 
-  // Only text numbers that already own a draw, or that are about to create one (passphrase-gated),
-  // so this endpoint can't be used to send SMS to arbitrary numbers.
+  // Only text numbers that organise or take part in a round, or that are about to create one
+  // (passphrase-gated), so this endpoint can't be used to send SMS to arbitrary numbers.
   const CREATION_SECRET = process.env.CREATION_SECRET;
   const mayCreate = !CREATION_SECRET || creationSecret === CREATION_SECRET;
-  if (!mayCreate && !(await ownsADraw(normalised))) {
+  if (!mayCreate && !(await ownsADraw(normalised)) && !(await isParticipantAnywhere(normalised))) {
     // On the create form, a wrong passphrase must say so (POST /api/draws reveals it anyway).
     // On the login form, stay silent so the response doesn't reveal which numbers own draws.
     if (forCreate) return res.status(403).json({ error: 'Invalid passphrase.' });
@@ -588,16 +614,20 @@ app.post('/api/owner/otp/request', async (req, res) => {
   });
 
   if (devLogOtp()) {
-    console.log(`[DEV_LOG_OTP] Organiser code for ${normalised}: ${code}`);
+    console.log(`[DEV_LOG_OTP] Login code for ${normalised}: ${code}`);
     return res.json({ success: true });
   }
 
+  const logIds = await participantIdsForLog(normalised);
   try {
     await sendSms(normalised, otpMessage(code));
   } catch (err) {
-    console.error('SMS error:', err.message);
+    console.error('SMS error:', err.code ?? '', err.message);
+    const reason = `${err.code ? `${err.code}: ` : ''}${err.message || 'Unknown error'}`.slice(0, 300);
+    for (const id of logIds) await logSms(id, 'otp', 'failed', reason);
     return res.status(500).json({ error: 'Could not send SMS. Please try again.' });
   }
+  for (const id of logIds) await logSms(id, 'otp', 'sent');
   res.json({ success: true });
 });
 
@@ -623,19 +653,105 @@ app.post('/api/owner/otp/verify', async (req, res) => {
     return res.status(401).json({ error: 'Invalid or expired code.' });
   }
 
-  const sessionToken = nanoid(32);
-  await db.batch([
-    { sql: "UPDATE owner_otps SET used_at = datetime('now') WHERE id = ?", args: [otp.id] },
-    { sql: 'INSERT INTO owner_sessions (phone, token) VALUES (?, ?)', args: [normalised, sessionToken] },
-  ], 'write');
+  await db.execute({ sql: "UPDATE owner_otps SET used_at = datetime('now') WHERE id = ?", args: [otp.id] });
+  await startSession(res, normalised);
+  res.json({ success: true });
+});
 
-  res.cookie(OWNER_COOKIE_NAME, sessionToken, {
-    maxAge: COOKIE_MAX_AGE,
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
+// ── Round pages (/r/:slug, /admin/:slug) ───────────────────────────────────
+
+// Who the current session is within a round: its participant row (if any) and whether it owns the round.
+async function roundAccess(req, slug) {
+  const { rows } = await db.execute({ sql: 'SELECT * FROM draws WHERE slug = ?', args: [slug] });
+  if (!rows.length) return { status: 404 };
+  const draw = rows[0];
+  const session = await getSession(req);
+  if (!session) return { status: 401, draw };
+
+  let participant = null;
+  if (session.participantId !== null) {
+    const { rows: p } = await db.execute({
+      sql: 'SELECT * FROM participants WHERE id = ? AND draw_id = ?', args: [session.participantId, draw.id],
+    });
+    participant = p[0] ?? null;
+  } else {
+    const { rows: p } = await db.execute({
+      sql: "SELECT * FROM participants WHERE draw_id = ? AND phone = ? ORDER BY CASE status WHEN 'confirmed' THEN 0 ELSE 1 END LIMIT 1",
+      args: [draw.id, session.phone],
+    });
+    participant = p[0] ?? null;
+  }
+  const isOwner = session.participantId === null && draw.owner_phone === session.phone;
+  if (!participant && !isOwner) return { status: 403, draw };
+  return { status: 200, draw, participant, isOwner };
+}
+
+app.post('/api/r/:slug/session', async (req, res) => {
+  const { token } = req.body;
+  if (!token) return res.status(400).json({ error: 'Token required.' });
+  const { rows } = await db.execute({
+    sql: 'SELECT p.* FROM participants p JOIN draws d ON d.id = p.draw_id WHERE p.token = ? AND d.slug = ?',
+    args: [token, req.params.slug],
+  });
+  if (!rows.length) return res.status(404).json({ error: 'This link is not valid.' });
+  const p = rows[0];
+  if (p.token_expires_at && new Date(p.token_expires_at) < new Date()) {
+    return res.status(410).json({ error: 'This link has expired.' });
+  }
+  // Don't downgrade a full login for the same phone to a one-round login.
+  const current = await getSession(req);
+  if (current && current.participantId === null && current.phone === p.phone) return res.json({ success: true });
+  await startSession(res, p.phone, Number(p.id));
+  res.json({ success: true });
+});
+
+app.get('/api/r/:slug', async (req, res) => {
+  const a = await roundAccess(req, req.params.slug);
+  if (a.status !== 200) return res.status(a.status).json({ error: 'No access.', name: a.draw?.name });
+  const { draw, participant: p, isOwner } = a;
+
+  let assignment = null;
+  if (p && p.status === 'confirmed' && draw.drawn_at) {
+    const { rows: aRows } = await db.execute({
+      sql: 'SELECT r.name AS receiver_name FROM assignments a JOIN participants r ON r.id = a.receiver_id WHERE a.giver_id = ?',
+      args: [p.id],
+    });
+    const { rows: members } = await db.execute({
+      sql: "SELECT name FROM participants WHERE draw_id = ? AND status = 'confirmed' ORDER BY joined_at ASC",
+      args: [draw.id],
+    });
+    if (aRows.length) assignment = { receiverName: aRows[0].receiver_name, members: members.map(m => m.name) };
+  }
+
+  res.json({
+    name: draw.name,
+    ownerName: draw.owner_name,
+    drawnAt: draw.drawn_at,
+    isOwner,
+    adminUrl: isOwner ? adminUrl(draw.slug) : null,
+    participant: p ? { name: p.name, status: p.status } : null,
+    assignment,
+  });
+});
+
+app.post('/api/r/:slug/accept', async (req, res) => {
+  const a = await roundAccess(req, req.params.slug);
+  if (a.status !== 200) return res.status(a.status).json({ error: 'No access.' });
+  if (!a.participant) return res.status(403).json({ error: 'No access.' });
+  if (a.draw.drawn_at) return res.status(410).json({ error: 'This draw has already happened.' });
+  await db.execute({
+    sql: "UPDATE participants SET status = 'confirmed', invite_token = NULL WHERE id = ?",
+    args: [a.participant.id],
   });
   res.json({ success: true });
+});
+
+// Organisers reach their admin page by round, through their full login.
+app.get('/api/r/:slug/admin', async (req, res) => {
+  const a = await roundAccess(req, req.params.slug);
+  if (a.status === 404 || a.status === 401) return res.status(a.status).json({ error: 'No access.' });
+  if (!a.isOwner) return res.status(403).json({ error: 'Only the organiser can manage this draw.' });
+  res.json({ adminToken: a.draw.admin_token });
 });
 
 app.post('/api/owner/logout', async (req, res) => {
@@ -646,31 +762,56 @@ app.post('/api/owner/logout', async (req, res) => {
 });
 
 app.get('/api/my-draws', async (req, res) => {
-  const phone = await getOwnerPhone(req);
+  const phone = await getSessionPhone(req);
   if (!phone) return res.status(401).json({ error: 'Not logged in.' });
 
-  const { rows } = await db.execute({
-    sql: `SELECT d.name, d.slug, d.admin_token, d.drawn_at, d.created_at, d.is_test, d.invite_mode,
+  const { rows: owned } = await db.execute({
+    sql: `SELECT d.id, d.name, d.slug, d.admin_token, d.drawn_at, d.created_at, d.is_test, d.invite_mode,
                  (SELECT COUNT(*) FROM participants p WHERE p.draw_id = d.id AND p.status = 'confirmed') AS confirmed_count,
-                 (SELECT COUNT(*) FROM participants p WHERE p.draw_id = d.id AND
-                    (SELECT s.status FROM sms_log s WHERE s.participant_id = p.id ORDER BY s.sent_at DESC, s.id DESC LIMIT 1) = 'failed'
-                 ) AS failed_count
-          FROM draws d WHERE d.owner_phone = ? ORDER BY d.created_at DESC, d.id DESC`,
+                 -- Latest SMS failed, unless it was an invitation the person has since accepted anyway.
+                 (SELECT COUNT(*) FROM participants p WHERE p.draw_id = d.id AND EXISTS (
+                    SELECT 1 FROM sms_log s
+                    WHERE s.id = (SELECT s2.id FROM sms_log s2 WHERE s2.participant_id = p.id ORDER BY s2.sent_at DESC, s2.id DESC LIMIT 1)
+                      AND s.status = 'failed'
+                      AND NOT (p.status = 'confirmed' AND s.event IN ('invite', 'invite_resent', 'check_invite'))
+                 )) AS failed_count
+          FROM draws d WHERE d.owner_phone = ?`,
     args: [phone],
   });
-  res.json({
-    phone,
-    draws: rows.map(d => ({
-      name: d.name,
-      adminUrl: `${BASE_URL}/admin/${d.admin_token}`,
-      drawnAt: d.drawn_at,
-      createdAt: d.created_at,
-      isTest: !!d.is_test,
-      inviteMode: d.invite_mode,
+  // Confirmed rows first, so a duplicate pending row (test rounds allow duplicate phones) can't hide one.
+  const { rows: joined } = await db.execute({
+    sql: `SELECT p.status, d.id, d.name, d.slug, d.drawn_at, d.created_at, d.is_test, d.invite_mode
+          FROM participants p JOIN draws d ON d.id = p.draw_id
+          WHERE p.phone = ? ORDER BY CASE p.status WHEN 'confirmed' THEN 0 ELSE 1 END`,
+    args: [phone],
+  });
+
+  const byId = new Map();
+  const base = (d) => ({
+    name: d.name, slug: d.slug, drawnAt: d.drawn_at, createdAt: d.created_at,
+    isTest: !!d.is_test, inviteMode: d.invite_mode, owner: null, participant: null,
+  });
+  for (const d of owned) {
+    byId.set(d.id, { ...base(d), owner: {
+      adminUrl: adminUrl(d.slug),
       confirmedCount: Number(d.confirmed_count),
       failedCount: Number(d.failed_count),
-    })),
-  });
+    } });
+  }
+  for (const p of joined) {
+    const entry = byId.get(p.id) ?? base(p);
+    if (entry.participant) continue;
+    entry.participant = {
+      status: p.status,
+      // Only a confirmed participant of a drawn round has an assignment to view.
+      viewUrl: p.status === 'confirmed' && p.drawn_at ? roundUrl(p.slug) : null,
+      acceptUrl: p.status === 'pending' && !p.drawn_at ? roundUrl(p.slug) : null,
+    };
+    byId.set(p.id, entry);
+  }
+
+  const draws = [...byId.values()].sort((a, b) => (b.createdAt > a.createdAt ? 1 : b.createdAt < a.createdAt ? -1 : 0));
+  res.json({ phone, draws });
 });
 
 // ── Session check ──────────────────────────────────────────────────────────
@@ -693,11 +834,19 @@ app.get('/api/me', async (req, res) => {
 
 // ── SPA fallbacks ──────────────────────────────────────────────────────────
 
-app.get('/admin/:token',  (_, res) => res.sendFile(join(process.cwd(), 'public/admin.html')));
-app.get('/my-draws',      (_, res) => res.sendFile(join(process.cwd(), 'public/my-draws.html')));
-app.get('/join/:slug',    (_, res) => res.sendFile(join(process.cwd(), 'public/join.html')));
-app.get('/view/:token',   (_, res) => res.sendFile(join(process.cwd(), 'public/view.html')));
-app.get('/check',         (_, res) => res.sendFile(join(process.cwd(), 'public/check.html')));
-app.get('/accept/:token', (_, res) => res.sendFile(join(process.cwd(), 'public/accept.html')));
+const page = (file) => (_, res) => res.sendFile(join(process.cwd(), 'public', file));
+const query = (req) => (req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : '');
+
+app.get('/draws',              page('my-draws.html'));
+app.get('/draws/:slug',        page('round.html'));
+app.get('/draws/:slug/admin',  page('admin.html'));
+app.get('/join/:slug',         page('join.html'));
+
+// Older addresses, kept working. Browsers carry the '#k=…' part of /r/ links through the redirect.
+app.get('/r/:slug',            (req, res) => res.redirect(301, `/draws/${encodeURIComponent(req.params.slug)}`));
+app.get(['/my-draws', '/check'], (req, res) => res.redirect(301, '/draws' + query(req)));
+app.get('/admin/:token',       page('admin.html')); // old long-token admin links; short ones forward client-side
+app.get('/view/:token',        page('view.html'));
+app.get('/accept/:token',      page('accept.html'));
 
 export default app;

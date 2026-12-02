@@ -1,0 +1,99 @@
+// Shared SMS-code login, shown inline wherever a full login is needed.
+// renderLogin(el, { title, intro, footer, onDone }): title/intro/footer are HTML; onDone runs once logged in.
+(function () {
+  async function postJson(url, body) {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error);
+    return data;
+  }
+
+  window.renderLogin = function (el, { title = '', intro = '', footer = '', onDone }) {
+    let phone = '';
+    const show = (kind, text) => {
+      const m = el.querySelector('[data-login-msg]');
+      m.className = `msg msg-${kind}`;
+      m.textContent = text;
+    };
+
+    function phoneStep() {
+      el.innerHTML = `
+        ${title}
+        ${intro ? `<p style="font-size:0.85rem;color:var(--muted);margin-bottom:1rem">${intro}</p>` : ''}
+        <label for="loginPhone">${t('check_phone')}</label>
+        <input type="tel" id="loginPhone" placeholder="${t('check_phone_ph')}" autocomplete="tel" value="${esc(phone)}">
+        <button class="btn btn-primary" id="loginSend">${t('check_send')}</button>
+        <div data-login-msg></div>
+        ${footer}
+      `;
+      const input = el.querySelector('#loginPhone');
+      const btn = el.querySelector('#loginSend');
+      const send = async () => {
+        const value = input.value.trim();
+        if (!value) return show('error', t('check_enter_phone'));
+        btn.disabled = true;
+        btn.innerHTML = `<span class="spinner"></span> ${t('check_sending')}`;
+        try {
+          await postJson('/api/owner/otp/request', { phone: value });
+          phone = value;
+          codeStep();
+        } catch (err) {
+          show('error', err.message);
+          btn.disabled = false;
+          btn.textContent = t('check_send');
+        }
+      };
+      btn.onclick = send;
+      input.addEventListener('keydown', e => { if (e.key === 'Enter') send(); });
+      input.focus();
+    }
+
+    function codeStep() {
+      el.innerHTML = `
+        <div class="card-title" style="margin-bottom:0.5rem">${t('check_code_title')}</div>
+        <p style="font-size:0.85rem;color:var(--muted);margin-bottom:1rem">${th('my_draws_code_sent', { phone })}</p>
+        <label for="loginCode">${t('check_code_label')}</label>
+        <input type="text" id="loginCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6">
+        <button class="btn btn-primary" id="loginVerify">${t('my_draws_verify')}</button>
+        <div data-login-msg></div>
+        <div class="row-links">
+          <button class="text-btn" id="loginBack">${t('check_back')}</button>
+          <button class="text-btn" id="loginResend">${t('code_resend')}</button>
+        </div>
+      `;
+      const input = el.querySelector('#loginCode');
+      const btn = el.querySelector('#loginVerify');
+      const verify = async () => {
+        const code = input.value.trim();
+        if (!code) return show('error', t('check_enter_code'));
+        btn.disabled = true;
+        btn.innerHTML = `<span class="spinner"></span> ${t('check_verifying')}`;
+        try {
+          await postJson('/api/owner/otp/verify', { phone, code });
+          onDone();
+        } catch (err) {
+          show('error', err.message);
+          btn.disabled = false;
+          btn.textContent = t('my_draws_verify');
+        }
+      };
+      btn.onclick = verify;
+      el.querySelector('#loginBack').onclick = phoneStep;
+      el.querySelector('#loginResend').onclick = async (e) => {
+        e.currentTarget.disabled = true;
+        const resend = e.currentTarget;
+        try {
+          await postJson('/api/owner/otp/request', { phone });
+          show('success', t('code_resent'));
+        } catch (err) {
+          show('error', err.message);
+        }
+        setTimeout(() => { resend.disabled = false; }, 30000);
+      };
+      input.addEventListener('keydown', e => { if (e.key === 'Enter') verify(); });
+      input.focus();
+    }
+
+    phoneStep();
+  };
+})();

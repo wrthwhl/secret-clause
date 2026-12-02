@@ -46,7 +46,7 @@
       document.getElementById('mainCard').innerHTML = `
         <p style="text-align:center;color:var(--muted);padding:0.5rem 0">
           <strong>${esc(data.name)}</strong> — ${th('join_already_drawn', {name: data.name})}<br><br>
-          <a href="/check" style="color:var(--green)">${t('join_check')}</a>
+          <a href="/draws/${encodeURIComponent(slug)}" style="color:var(--green)">${t('join_check')}</a>
         </p>`;
       return;
     }
@@ -99,7 +99,7 @@
           <div style="font-size:2.5rem;margin-bottom:0.75rem">🎁</div>
           <p style="font-family:'Playfair Display',serif;font-size:1.3rem;color:var(--green)">${th('join_success', {name})}</p>
           <p style="color:var(--muted);font-size:0.875rem;margin-top:0.5rem">${th('join_sms_notice', {phone})}</p>
-          <p style="margin-top:1.5rem"><a href="/check" style="font-size:0.875rem;color:var(--muted)">${t('join_check_later')}</a></p>
+          <p style="margin-top:1.5rem"><a href="/draws/${encodeURIComponent(slug)}" style="font-size:0.875rem;color:var(--muted)">${t('join_check_later')}</a></p>
         </div>`;
     } catch (err) {
       msg.className = 'msg msg-error';

@@ -18,11 +18,13 @@
 <script src="/i18n.js"></script>
 <script>
   const inviteToken = location.pathname.split('/').pop();
+  let roundLink = '/draws';
 
   async function load() {
     const r = await fetch(`/api/invite/${inviteToken}`);
     const data = await r.json();
     const card = document.getElementById('mainCard');
+    if (data.slug) roundLink = `/draws/${encodeURIComponent(data.slug)}`;
 
     if (!r.ok) {
       card.innerHTML = `<p style="text-align:center;color:var(--muted);padding:0.5rem 0">${esc(data.error)}</p>`;
@@ -35,7 +37,7 @@
           <div style="font-size:2rem;margin-bottom:0.75rem">✓</div>
           <p style="font-family:'Playfair Display',serif;font-size:1.2rem;color:var(--green)">${t('accept_already_in')}</p>
           <p style="color:var(--muted);font-size:0.875rem;margin-top:0.5rem">${esc(data.drawName)}</p>
-          <p style="margin-top:1.5rem"><a href="/check" style="font-size:0.875rem;color:var(--muted)">${t('accept_check')}</a></p>
+          <p style="margin-top:1.5rem"><a href="${roundLink}" style="font-size:0.875rem;color:var(--muted)">${t('accept_check')}</a></p>
         </div>`;
       return;
     }
@@ -68,7 +70,7 @@
           <div style="font-size:2.5rem;margin-bottom:0.75rem">🎁</div>
           <p style="font-family:'Playfair Display',serif;font-size:1.3rem;color:var(--green)">${t('accept_success')}</p>
           <p style="color:var(--muted);font-size:0.875rem;margin-top:0.5rem">${t('accept_sms')}</p>
-          <p style="margin-top:1.5rem"><a href="/check" style="font-size:0.875rem;color:var(--muted)">${t('accept_check_later')}</a></p>
+          <p style="margin-top:1.5rem"><a href="${roundLink}" style="font-size:0.875rem;color:var(--muted)">${t('accept_check_later')}</a></p>
         </div>`;
     } catch (err) {
       msg.className = 'msg msg-error';

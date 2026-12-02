@@ -27,17 +27,39 @@ afterEach(async () => {
     { sql: 'DELETE FROM draws', args: [] },
   ], 'write');
   vi.clearAllMocks();
+  orgCookie = null;
 });
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
+// Creating a round needs a verified organiser; tests share one per test (sessions are wiped afterEach).
+let orgCookie = null;
+async function organiserCookie(phone = '+41700000000') {
+  if (orgCookie && phone === '+41700000000') return orgCookie;
+  // DEV_LOG_OTP keeps this helper's own login code out of the SMS mock that tests count.
+  const prev = process.env.DEV_LOG_OTP;
+  process.env.DEV_LOG_OTP = '1';
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  try {
+    await request(app).post('/api/owner/otp/request').send({ phone, creationSecret: process.env.CREATION_SECRET });
+  } finally {
+    log.mockRestore();
+    if (prev === undefined) delete process.env.DEV_LOG_OTP; else process.env.DEV_LOG_OTP = prev;
+  }
+  const { rows } = await db.execute({ sql: 'SELECT code FROM owner_otps WHERE phone = ? ORDER BY id DESC LIMIT 1', args: [phone] });
+  const r = await request(app).post('/api/owner/otp/verify').send({ phone, code: rows[0].code });
+  const cookie = r.headers['set-cookie'].find(c => c.startsWith('sc_owner=')).split(';')[0];
+  if (phone === '+41700000000') orgCookie = cookie;
+  return cookie;
+}
+
 async function createDraw(overrides = {}) {
   const r = await request(app)
     .post('/api/draws')
+    .set('Cookie', await organiserCookie())
     .send({ name: 'Test Draw', ownerName: 'Marco', inviteMode: 'relaxed', ...overrides });
   expect(r.status).toBe(200);
-  const adminToken = r.body.adminUrl.split('/').pop();
-  return { ...r.body, adminToken };
+  return r.body;
 }
 
 async function addViaAdmin(adminToken, name, phone) {
@@ -66,9 +88,10 @@ describe('POST /api/draws', () => {
   it('creates a draw and returns admin + invite URLs', async () => {
     const r = await request(app)
       .post('/api/draws')
+      .set('Cookie', await organiserCookie())
       .send({ name: 'Xmas', ownerName: 'Marco', inviteMode: 'relaxed' });
     expect(r.status).toBe(200);
-    expect(r.body.adminUrl).toMatch(/\/admin\//);
+    expect(r.body.adminUrl).toMatch(/\/draws\/[a-z0-9_-]{8}\/admin$/);
     expect(r.body.inviteUrl).toMatch(/\/join\//);
   });
 
@@ -78,21 +101,28 @@ describe('POST /api/draws', () => {
     expect(draw.inviteMode).toBe('relaxed');
   });
 
+  it('requires a verified phone (full login)', async () => {
+    const r = await request(app).post('/api/draws').send({ name: 'X', ownerName: 'Marco' });
+    expect(r.status).toBe(401);
+  });
+
   it('rejects missing name', async () => {
-    const r = await request(app).post('/api/draws').send({ ownerName: 'Marco' });
+    const r = await request(app).post('/api/draws').set('Cookie', await organiserCookie()).send({ ownerName: 'Marco' });
     expect(r.status).toBe(400);
   });
 
   it('rejects missing ownerName', async () => {
-    const r = await request(app).post('/api/draws').send({ name: 'X' });
+    const r = await request(app).post('/api/draws').set('Cookie', await organiserCookie()).send({ name: 'X' });
     expect(r.status).toBe(400);
   });
 
   it('enforces creation secret when set', async () => {
     process.env.CREATION_SECRET = 'hunter2';
     try {
+      const cookie = await organiserCookie('+41700000001');
       const r = await request(app)
         .post('/api/draws')
+        .set('Cookie', cookie)
         .send({ name: 'X', ownerName: 'Y', creationSecret: 'wrong' });
       expect(r.status).toBe(403);
     } finally {
@@ -105,6 +135,7 @@ describe('POST /api/draws', () => {
     try {
       const r = await request(app)
         .post('/api/draws')
+        .set('Cookie', await organiserCookie())
         .send({ name: 'X', ownerName: 'Y', creationSecret: 'hunter2' });
       expect(r.status).toBe(200);
     } finally {
@@ -261,7 +292,7 @@ describe('Strict mode: admin-add', () => {
     expect(sendSms).toHaveBeenCalledOnce();
     const [toArg, bodyArg] = sendSms.mock.calls[0];
     expect(toArg).toBe('+41791000001');
-    expect(bodyArg).toContain('/accept/');
+    expect(bodyArg).toMatch(/\/r\/[a-z0-9_-]{8}#k=/);
   });
 
   it('blocks self-join via invite link', async () => {
@@ -436,7 +467,7 @@ describe('POST /api/draws/:slug/check-invite', () => {
     expect(sendSms).toHaveBeenCalledOnce();
     const [toArg, bodyArg] = sendSms.mock.calls[0];
     expect(toArg).toBe('+41791000001');
-    expect(bodyArg).toContain('/accept/');
+    expect(bodyArg).toMatch(/\/r\/[a-z0-9_-]{8}#k=/);
   });
 
   it('returns confirmed for a confirmed participant', async () => {
@@ -882,13 +913,13 @@ describe('Owner login', () => {
     const c = await request(app).post('/api/draws').set('Cookie', cookie)
       .send({ name: 'Mine', ownerName: 'Marco' });
     expect(c.status).toBe(200);
-    await request(app).post('/api/draws').send({ name: 'Anonymous', ownerName: 'X' });
+    await request(app).post('/api/draws').set('Cookie', await organiserCookie()).send({ name: 'Someone else', ownerName: 'X' });
 
     const r = await request(app).get('/api/my-draws').set('Cookie', cookie);
     expect(r.status).toBe(200);
     expect(r.body.phone).toBe(OWNER);
     expect(r.body.draws.map(d => d.name)).toEqual(['Mine']);
-    expect(r.body.draws[0].adminUrl).toBe(c.body.adminUrl);
+    expect(r.body.draws[0].owner.adminUrl).toBe(c.body.adminUrl);
   });
 
   it('does not show other owners’ draws', async () => {
@@ -962,14 +993,14 @@ describe('Owner login', () => {
   it('token-in-URL admin access still works without a session', async () => {
     const cookie = await login();
     const c = await request(app).post('/api/draws').set('Cookie', cookie).send({ name: 'Mine', ownerName: 'M' });
-    const r = await request(app).get(`/api/admin/${c.body.adminUrl.split('/').pop()}`);
+    const r = await request(app).get(`/api/admin/${c.body.adminToken}`);
     expect(r.status).toBe(200);
   });
 });
 
-// ── Passphrase, failure alerts and claiming ────────────────────────────────
+// ── Passphrase and failure alerts ──────────────────────────────────────────
 
-describe('Owner: passphrase, alerts, claiming', () => {
+describe('Owner: passphrase and alerts', () => {
   const OWNER = '+41790000000';
 
   async function login(phone = OWNER, extra = {}) {
@@ -1003,7 +1034,7 @@ describe('Owner: passphrase, alerts, claiming', () => {
       // Now an owner: no passphrase needed.
       expect((await request(app).post('/api/draws').set('Cookie', cookie).send({ name: 'B', ownerName: 'M' })).status).toBe(200);
       // Without the session, still required.
-      expect((await request(app).post('/api/draws').send({ name: 'C', ownerName: 'M' })).status).toBe(403);
+      expect((await request(app).post('/api/draws').send({ name: 'C', ownerName: 'M' })).status).toBe(401);
     } finally {
       delete process.env.CREATION_SECRET;
     }
@@ -1012,49 +1043,21 @@ describe('Owner: passphrase, alerts, claiming', () => {
   it('my-draws counts participants whose latest SMS failed', async () => {
     const cookie = await login();
     const c = await request(app).post('/api/draws').set('Cookie', cookie).send({ name: 'Mine', ownerName: 'M', inviteMode: 'strict' });
-    const adminToken = c.body.adminUrl.split('/').pop();
+    const adminToken = c.body.adminToken;
     sendSms.mockRejectedValueOnce(new Error('boom'));
     await addViaAdmin(adminToken, 'Alice', '+41791000001');
     await addViaAdmin(adminToken, 'Bob', '+41791000002');
 
     let r = await request(app).get('/api/my-draws').set('Cookie', cookie);
-    expect(r.body.draws[0].failedCount).toBe(1);
+    expect(r.body.draws[0].owner.failedCount).toBe(1);
 
     const draw = await getAdminDraw(adminToken);
     const alice = draw.participants.find(p => p.name === 'Alice');
     await request(app).post(`/api/admin/${adminToken}/participants/${alice.id}/resend`).send();
     r = await request(app).get('/api/my-draws').set('Cookie', cookie);
-    expect(r.body.draws[0].failedCount).toBe(0);
+    expect(r.body.draws[0].owner.failedCount).toBe(0);
   });
 
-  it('claiming links an unowned draw to the logged-in organiser', async () => {
-    const { adminToken } = await createDraw();
-    const cookie = await login();
-
-    let admin = await request(app).get(`/api/admin/${adminToken}`).set('Cookie', cookie);
-    expect(admin.body).toMatchObject({ owner: 'none', loggedIn: true });
-
-    expect((await request(app).post(`/api/admin/${adminToken}/claim`).set('Cookie', cookie)).status).toBe(200);
-    admin = await request(app).get(`/api/admin/${adminToken}`).set('Cookie', cookie);
-    expect(admin.body.owner).toBe('you');
-    const mine = await request(app).get('/api/my-draws').set('Cookie', cookie);
-    expect(mine.body.draws).toHaveLength(1);
-
-    // Anonymous viewers learn nothing about the owner.
-    const anon = await request(app).get(`/api/admin/${adminToken}`);
-    expect(anon.body).toMatchObject({ owner: 'other', loggedIn: false });
-    expect(JSON.stringify(anon.body)).not.toContain(OWNER);
-  });
-
-  it('cannot claim without login, or a draw linked to someone else', async () => {
-    const { adminToken } = await createDraw();
-    expect((await request(app).post(`/api/admin/${adminToken}/claim`)).status).toBe(401);
-
-    const a = await login(OWNER);
-    const b = await login('+41790000001');
-    await request(app).post(`/api/admin/${adminToken}/claim`).set('Cookie', a);
-    expect((await request(app).post(`/api/admin/${adminToken}/claim`).set('Cookie', b)).status).toBe(409);
-  });
 });
 
 // ── DEV_LOG_OTP ────────────────────────────────────────────────────────────
@@ -1092,5 +1095,245 @@ describe('DEV_LOG_OTP (local development)', () => {
       process.env.NODE_ENV = prevEnv;
       delete process.env.DEV_LOG_OTP;
     }
+  });
+});
+
+// ── One login for organisers and participants ──────────────────────────────
+
+describe('Unified login: my-draws for organisers and participants', () => {
+  const ORGANISER = '+41790000000';
+
+  async function loginAs(phone) {
+    const r1 = await request(app).post('/api/owner/otp/request').send({ phone });
+    expect(r1.status).toBe(200);
+    const { rows } = await db.execute({ sql: 'SELECT code FROM owner_otps WHERE phone = ? ORDER BY id DESC LIMIT 1', args: [phone] });
+    expect(rows.length).toBe(1);
+    const r2 = await request(app).post('/api/owner/otp/verify').send({ phone, code: rows[0].code });
+    expect(r2.status).toBe(200);
+    return r2.headers['set-cookie'].find(c => c.startsWith('sc_owner=')).split(';')[0];
+  }
+
+  async function organisedRound(inviteMode = 'relaxed') {
+    const cookie = await loginAs(ORGANISER);
+    const c = await request(app).post('/api/draws').set('Cookie', cookie).send({ name: 'Familie', ownerName: 'Marco', inviteMode });
+    return { cookie, adminToken: c.body.adminToken };
+  }
+
+  it('a participant (not an organiser) can log in, even when the passphrase is on', async () => {
+    const { adminToken } = await organisedRound();
+    await addViaAdmin(adminToken, 'Anna', '+41791000001');
+    process.env.CREATION_SECRET = 'hunter2';
+    try {
+      sendSms.mockClear();
+      const cookie = await loginAs('+41791000001');
+      expect(sendSms).toHaveBeenCalledOnce();
+
+      let r = await request(app).get('/api/my-draws').set('Cookie', cookie);
+      expect(r.body.draws).toHaveLength(1);
+      expect(r.body.draws[0]).toMatchObject({ name: 'Familie', owner: null, participant: { status: 'confirmed', viewUrl: null } });
+
+      await addViaAdmin(adminToken, 'Ben', '+41791000002');
+      await addViaAdmin(adminToken, 'Clara', '+41791000003');
+      await triggerDraw(adminToken);
+      r = await request(app).get('/api/my-draws').set('Cookie', cookie);
+      const slug = r.body.draws[0].participant.viewUrl.split('/').pop();
+      const round = await request(app).get(`/api/r/${slug}`).set('Cookie', cookie);
+      expect(round.body.participant.name).toBe('Anna');
+      expect(round.body.assignment.receiverName).toBeTruthy();
+    } finally {
+      delete process.env.CREATION_SECRET;
+    }
+  });
+
+  it('a pending invitee sees an accept link', async () => {
+    const { adminToken } = await organisedRound('strict');
+    await addViaAdmin(adminToken, 'Anna', '+41791000001');
+    const cookie = await loginAs('+41791000001');
+    const r = await request(app).get('/api/my-draws').set('Cookie', cookie);
+    expect(r.body.draws[0].participant).toMatchObject({ status: 'pending', viewUrl: null });
+    expect(r.body.draws[0].participant.acceptUrl).toMatch(/\/draws\/[a-z0-9_-]{8}$/);
+  });
+
+  it('an organiser who also takes part gets both roles, and the admin page links to their assignment', async () => {
+    const { cookie, adminToken } = await organisedRound();
+    await addViaAdmin(adminToken, 'Marco', ORGANISER);
+    await addViaAdmin(adminToken, 'Ben', '+41791000002');
+    await addViaAdmin(adminToken, 'Clara', '+41791000003');
+
+    let admin = await request(app).get(`/api/admin/${adminToken}`).set('Cookie', cookie);
+    expect(admin.body.myViewUrl).toBeNull();
+
+    await triggerDraw(adminToken);
+    const r = await request(app).get('/api/my-draws').set('Cookie', cookie);
+    expect(r.body.draws).toHaveLength(1);
+    expect(r.body.draws[0].owner.adminUrl).toMatch(/\/draws\/[a-z0-9_-]{8}\/admin$/);
+    expect(r.body.draws[0].participant.viewUrl).toMatch(/\/draws\/[a-z0-9_-]{8}$/);
+
+    admin = await request(app).get(`/api/admin/${adminToken}`).set('Cookie', cookie);
+    expect(admin.body.myViewUrl).toBe(r.body.draws[0].participant.viewUrl);
+    // Without a session, the admin link alone never reveals anyone's assignment.
+    expect((await request(app).get(`/api/admin/${adminToken}`)).body.myViewUrl).toBeNull();
+  });
+
+  it('a participant never sees another person’s round', async () => {
+    const { adminToken } = await organisedRound();
+    await addViaAdmin(adminToken, 'Anna', '+41791000001');
+    const other = await request(app).post('/api/draws').set('Cookie', await organiserCookie()).send({ name: 'Büro', ownerName: 'X' });
+    await addViaAdmin(other.body.adminToken, 'Bob', '+41791000009');
+
+    const cookie = await loginAs('+41791000001');
+    const r = await request(app).get('/api/my-draws').set('Cookie', cookie);
+    expect(r.body.draws.map(d => d.name)).toEqual(['Familie']);
+  });
+
+  it('a login code shows in the SMS history of each round the participant is in', async () => {
+    const { adminToken } = await organisedRound();
+    await addViaAdmin(adminToken, 'Anna', '+41791000001');
+    await loginAs('+41791000001');
+    const draw = await getAdminDraw(adminToken);
+    expect(draw.participants[0].smsLog.map(e => e.event)).toEqual(['added', 'otp']);
+  });
+
+  it('pages live under /draws, and old addresses redirect there', async () => {
+    for (const path of ['/draws', '/draws/abc123xy', '/draws/abc123xy/admin', '/admin/' + 'x'.repeat(32)]) {
+      const r = await request(app).get(path);
+      expect(r.status, path).toBe(200);
+      expect(r.headers['content-type'], path).toMatch(/html/);
+    }
+    const redirects = {
+      '/r/abc123xy': '/draws/abc123xy',
+      '/my-draws': '/draws',
+      '/my-draws?draw=abc123xy': '/draws?draw=abc123xy',
+      '/check': '/draws',
+    };
+    for (const [from, to] of Object.entries(redirects)) {
+      const r = await request(app).get(from);
+      expect(r.status, from).toBe(301);
+      expect(r.headers.location, from).toBe(to);
+    }
+  });
+});
+
+// ── SMS sign-in links (/r/:slug#k=token) ───────────────────────────────────
+
+describe('Round sign-in links', () => {
+  // The link exactly as texted: /r/<slug>#k=<token>
+  function linkFromSms(callIndex = -1) {
+    const body = sendSms.mock.calls.at(callIndex)[1];
+    const m = body.match(/\/r\/([a-z0-9_-]+)#k=([A-Za-z0-9_-]+)/);
+    return { slug: m[1], token: m[2] };
+  }
+  async function exchange(slug, token, cookie) {
+    const req = request(app).post(`/api/r/${slug}/session`).send({ token });
+    if (cookie) req.set('Cookie', cookie);
+    const r = await req;
+    const set = r.headers['set-cookie']?.find(c => c.startsWith('sc_owner='));
+    return { r, cookie: set ? set.split(';')[0] : cookie };
+  }
+
+  it('invitation link signs in to that round, and accepting works without a code', async () => {
+    const { adminToken } = await createDraw({ inviteMode: 'strict' });
+    await addViaAdmin(adminToken, 'Anna', '+41791000001');
+    const { slug, token } = linkFromSms();
+
+    const { r, cookie } = await exchange(slug, token);
+    expect(r.status).toBe(200);
+    let round = await request(app).get(`/api/r/${slug}`).set('Cookie', cookie);
+    expect(round.body).toMatchObject({ isOwner: false, participant: { name: 'Anna', status: 'pending' }, assignment: null });
+
+    expect((await request(app).post(`/api/r/${slug}/accept`).set('Cookie', cookie)).status).toBe(200);
+    round = await request(app).get(`/api/r/${slug}`).set('Cookie', cookie);
+    expect(round.body.participant.status).toBe('confirmed');
+  });
+
+  it('assignment link shows the assignment', async () => {
+    const { adminToken } = await createDraw();
+    await addViaAdmin(adminToken, 'Anna', '+41791000001');
+    await addViaAdmin(adminToken, 'Ben', '+41791000002');
+    await addViaAdmin(adminToken, 'Clara', '+41791000003');
+    sendSms.mockClear();
+    await triggerDraw(adminToken);
+    const annaCall = sendSms.mock.calls.findIndex(c => c[0] === '+41791000001');
+    const { slug, token } = linkFromSms(annaCall);
+
+    const { cookie } = await exchange(slug, token);
+    const round = await request(app).get(`/api/r/${slug}`).set('Cookie', cookie);
+    expect(round.body.participant.name).toBe('Anna');
+    expect(round.body.assignment.receiverName).not.toBe('Anna');
+    expect(round.body.assignment.members).toHaveLength(3);
+  });
+
+  it('a link login is limited to its round: no list, no other rounds, no admin, no creating', async () => {
+    const a = await createDraw({ inviteMode: 'strict' });
+    await addViaAdmin(a.adminToken, 'Anna', '+41791000001');
+    const { slug, token } = linkFromSms();
+    const b = await createDraw({ name: 'Other' });
+    await addViaAdmin(b.adminToken, 'Anna', '+41791000001');
+    const otherSlug = b.inviteUrl.split('/').pop();
+
+    const { cookie } = await exchange(slug, token);
+    expect((await request(app).get('/api/my-draws').set('Cookie', cookie)).status).toBe(401);
+    expect((await request(app).get(`/api/r/${otherSlug}`).set('Cookie', cookie)).status).toBe(403);
+    expect((await request(app).get(`/api/r/${slug}/admin`).set('Cookie', cookie)).status).toBe(403);
+    expect((await request(app).post('/api/draws').set('Cookie', cookie).send({ name: 'X', ownerName: 'Y' })).status).toBe(401);
+  });
+
+  it('the link keeps working (not single-use), and a full login is not downgraded', async () => {
+    const { adminToken } = await createDraw({ inviteMode: 'strict' });
+    await addViaAdmin(adminToken, 'Anna', '+41791000001');
+    const { slug, token } = linkFromSms();
+    expect((await exchange(slug, token)).r.status).toBe(200);
+    expect((await exchange(slug, token)).r.status).toBe(200);
+
+    const full = await organiserCookie('+41791000001');
+    const { r, cookie } = await exchange(slug, token, full);
+    expect(r.status).toBe(200);
+    expect(r.headers['set-cookie']).toBeUndefined();
+    expect((await request(app).get('/api/my-draws').set('Cookie', cookie)).status).toBe(200);
+  });
+
+  it('rejects wrong, foreign and expired tokens', async () => {
+    const a = await createDraw({ inviteMode: 'strict' });
+    await addViaAdmin(a.adminToken, 'Anna', '+41791000001');
+    const { slug, token } = linkFromSms();
+    const b = await createDraw({ name: 'Other' });
+    const otherSlug = b.inviteUrl.split('/').pop();
+
+    expect((await exchange(slug, 'x'.repeat(32))).r.status).toBe(404);
+    expect((await exchange(otherSlug, token)).r.status).toBe(404);
+    await db.execute({ sql: 'UPDATE participants SET token_expires_at = ? WHERE token = ?', args: [new Date(Date.now() - 1000).toISOString(), token] });
+    expect((await exchange(slug, token)).r.status).toBe(410);
+  });
+
+  it('organisers get admin access by round through their full login only', async () => {
+    const { adminToken, inviteUrl } = await createDraw();
+    const slug = inviteUrl.split('/').pop();
+    const owner = await request(app).get(`/api/r/${slug}/admin`).set('Cookie', await organiserCookie());
+    expect(owner.body.adminToken).toBe(adminToken);
+
+    const stranger = await organiserCookie('+41700000002');
+    expect((await request(app).get(`/api/r/${slug}/admin`).set('Cookie', stranger)).status).toBe(403);
+    expect((await request(app).get(`/api/r/${slug}/admin`)).status).toBe(401);
+    // An owner who doesn't take part still gets the round (to be sent on to admin).
+    const round = await request(app).get(`/api/r/${slug}`).set('Cookie', await organiserCookie());
+    expect(round.body).toMatchObject({ isOwner: true, participant: null });
+  });
+});
+
+describe('Failed invitations after accepting', () => {
+  it('a failed invitation stops counting once the person has accepted', async () => {
+    const cookie = await organiserCookie();
+    const { adminToken, inviteUrl } = await createDraw({ inviteMode: 'strict' });
+    const slug = inviteUrl.split('/').pop();
+    sendSms.mockRejectedValueOnce(new Error('boom'));
+    await addViaAdmin(adminToken, 'Anna', '+41791000001');
+    let mine = await request(app).get('/api/my-draws').set('Cookie', cookie);
+    expect(mine.body.draws[0].owner.failedCount).toBe(1);
+
+    // Anna accepts through the shared link after logging in with a code.
+    const anna = await organiserCookie('+41791000001');
+    expect((await request(app).post(`/api/r/${slug}/accept`).set('Cookie', anna)).status).toBe(200);
+    mine = await request(app).get('/api/my-draws').set('Cookie', cookie);
+    expect(mine.body.draws[0].owner.failedCount).toBe(0);
   });
 });

@@ -78,9 +78,10 @@ export async function initDb() {
     );
 
     CREATE TABLE IF NOT EXISTS owner_sessions (
-      id         INTEGER PRIMARY KEY AUTOINCREMENT,
-      phone      TEXT NOT NULL,
-      token      TEXT NOT NULL UNIQUE,
+      id             INTEGER PRIMARY KEY AUTOINCREMENT,
+      phone          TEXT NOT NULL,
+      token          TEXT NOT NULL UNIQUE,
+      participant_id INTEGER DEFAULT NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
   `);
@@ -94,6 +95,8 @@ export async function initDb() {
     `ALTER TABLE participants ADD COLUMN token_expires_at TEXT NOT NULL DEFAULT (datetime('now', '+1 year'))`,
     `ALTER TABLE sms_log ADD COLUMN status TEXT NOT NULL DEFAULT 'sent'`,
     `ALTER TABLE sms_log ADD COLUMN error TEXT DEFAULT NULL`,
+    // NULL = full session from the SMS code; set = session from an SMS link, limited to that participant.
+    `ALTER TABLE owner_sessions ADD COLUMN participant_id INTEGER DEFAULT NULL`,
   ];
   for (const sql of migrations) {
     try { await db.execute(sql); } catch {}

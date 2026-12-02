@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <title>Secret Clause</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    .members-row { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.4rem; }
+    .center { text-align: center; padding: 0.75rem 0; }
+    .big-icon { font-size: 2.2rem; margin-bottom: 0.6rem; }
+    .round-name { font-family: 'Playfair Display', serif; font-size: 1.4rem; color: var(--green); }
+    .muted { color: var(--muted); font-size: 0.875rem; margin-top: 0.5rem; }
+    .footer-links { display: flex; justify-content: center; gap: 1rem; flex-wrap: wrap; margin-top: 0.75rem; font-size: 0.82rem; }
+    .footer-links a { color: var(--muted); }
+  </style>
+</head>
+<body>
+<div class="page">
+  <div class="logo"><div class="pine">🎅</div><h1>Secret Clause</h1></div>
+  <div class="card" id="mainCard">
+    <div style="text-align:center;color:var(--muted);padding:1rem 0"><span class="spinner"></span> <span data-i18n="loading"></span></div>
+  </div>
+  <div class="footer-links" id="footer"></div>
+</div>
+
+<script src="/i18n.js"></script>
+<script src="/login.js"></script>
+<script>
+  // /draws/<slug>
+  const slug = location.pathname.split('/').filter(Boolean)[1];
+  const card = document.getElementById('mainCard');
+
+  // The SMS link carries its token after '#'. Take it out of the address bar first, so it doesn't
+  // linger in history, bookmarks or screenshots, then swap it for a login cookie.
+  async function exchangeLinkToken() {
+    const token = new URLSearchParams(location.hash.slice(1)).get('k');
+    if (!token) return null;
+    history.replaceState(null, '', location.pathname + location.search);
+    const r = await fetch(`/api/r/${encodeURIComponent(slug)}/session`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }),
+    });
+    if (r.ok) return null;
+    return r.status === 410 ? t('round_link_expired') : t('round_link_invalid');
+  }
+
+  function footer(data) {
+    document.getElementById('footer').innerHTML = [
+      data?.adminUrl && `<a href="${esc(data.adminUrl)}">${t('round_manage')}</a>`,
+      `<a href="/draws">${t('view_new_link')}</a>`,
+    ].filter(Boolean).join('');
+  }
+
+  function renderSignIn(name, notice) {
+    renderLogin(card, {
+      title: `<div class="center" style="padding-top:0">
+          <div class="big-icon">🔐</div>
+          ${name ? `<p class="round-name">${esc(name)}</p>` : ''}
+          <p style="margin-top:0.5rem">${t('round_login_title')}</p>
+        </div>
+        ${notice ? `<div class="msg msg-error" style="margin-bottom:0.75rem">${esc(notice)}</div>` : ''}`,
+      intro: t('round_login_desc'),
+      onDone: () => load(),
+    });
+    footer(null);
+  }
+
+  function renderAssignment(data) {
+    const me = data.participant.name;
+    const { receiverName, members } = data.assignment;
+    card.innerHTML = `
+      <div class="reveal-card">
+        <p class="reveal-label">${esc(data.name)}</p>
+        <p class="reveal-label" style="margin-top:0.75rem">${th('view_giving_to', { name: me })}</p>
+        <div class="reveal-icon" style="margin-top:1rem">🎁</div>
+        <div class="reveal-name">${esc(receiverName)}</div>
+        <p class="reveal-label" style="margin-top:0.5rem">${t('view_keep_secret')}</p>
+      </div>
+      ${members.length > 1 ? `
+        <div class="divider"></div>
+        <div style="padding:0.75rem 0 0.25rem">
+          <label>${t('view_everyone')}</label>
+          <div class="members-row">
+            ${members.map(m => `<span class="badge ${m === me ? 'badge-green' : ''}" style="${m === me ? '' : 'background:var(--bg);border:1px solid var(--border);color:var(--muted)'}">${esc(m)}</span>`).join('')}
+          </div>
+        </div>` : ''}
+    `;
+  }
+
+  function renderInvitation(data) {
+    card.innerHTML = `
+      <div class="center">
+        <div class="big-icon">🎄</div>
+        <p style="font-family:'Playfair Display',serif;font-size:1.15rem">${th('accept_invited_by', { owner: data.ownerName })}</p>
+        <p class="round-name" style="margin-top:0.3rem">${esc(data.name)}</p>
+        <p class="muted">${th('accept_desc', { name: data.participant.name })}</p>
+      </div>
+      <button class="btn btn-primary" id="acceptBtn">${t('accept_btn')}</button>
+      <div id="msg"></div>
+    `;
+    document.getElementById('acceptBtn').onclick = async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.innerHTML = `<span class="spinner"></span> ${t('accept_joining')}`;
+      const r = await fetch(`/api/r/${encodeURIComponent(slug)}/accept`, { method: 'POST' });
+      if (r.ok) return load();
+      const msg = document.getElementById('msg');
+      msg.className = 'msg msg-error';
+      msg.textContent = r.status === 410 ? t('my_draws_p_missed') : t('round_no_access');
+      btn.disabled = false;
+      btn.textContent = t('accept_btn');
+    };
+  }
+
+  function renderStatus(icon, title, text, name) {
+    card.innerHTML = `
+      <div class="center">
+        <div class="big-icon">${icon}</div>
+        <p class="round-name">${esc(name)}</p>
+        <p style="margin-top:0.6rem;font-weight:500">${esc(title)}</p>
+        ${text ? `<p class="muted">${esc(text)}</p>` : ''}
+      </div>`;
+  }
+
+  async function load(notice) {
+    const r = await fetch(`/api/r/${encodeURIComponent(slug)}`);
+    const data = await r.json().catch(() => ({}));
+    if (r.status === 404) { card.innerHTML = `<p class="center muted">${t('draw_not_found')}</p>`; footer(null); return; }
+    if (r.status === 401) return renderSignIn(data.name, notice);
+    if (r.status === 403) {
+      card.innerHTML = `
+        <div class="center"><div class="big-icon">🙈</div>
+          ${data.name ? `<p class="round-name">${esc(data.name)}</p>` : ''}
+          <p class="muted">${t('round_no_access')}</p></div>
+        <button class="btn btn-ghost" id="otherNumber">${t('round_other_number')}</button>`;
+      // Logged in with a number that isn't in this round: log out and show the code login here.
+      document.getElementById('otherNumber').onclick = async () => {
+        await fetch('/api/owner/logout', { method: 'POST' });
+        load();
+      };
+      footer(null);
+      return;
+    }
+
+    document.title = `${data.name} — Secret Clause`;
+    footer(data);
+    const p = data.participant;
+    if (!p) return location.replace(data.adminUrl); // organiser who doesn't take part
+    if (data.assignment) return renderAssignment(data);
+    if (p.status === 'pending' && !data.drawnAt) return renderInvitation(data);
+    if (p.status === 'pending') return renderStatus('⏰', t('my_draws_p_missed'), '', data.name);
+    return renderStatus('🎁', t('accept_success'), t('accept_sms'), data.name);
+  }
+
+  exchangeLinkToken().then(load);
+</script>
+</body>
+</html>

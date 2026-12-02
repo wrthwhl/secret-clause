@@ -91,14 +91,8 @@
       transition: background 0.15s, color 0.15s, border-color 0.15s;
     }
     .check-link:hover { background: var(--surface); color: var(--fg); border-color: var(--fg); }
-    .link-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
-    .link-row .check-link { text-align: center; font-size: 0.82rem; }
-    @media (max-width: 420px) { .link-row { grid-template-columns: 1fr; } }
+    .link-row .check-link { text-align: center; }
 
-    .text-btn { background: none; border: none; padding: 0; font: inherit; font-size: 0.8rem; color: var(--muted); cursor: pointer; text-decoration: underline; }
-    .text-btn:hover { color: var(--fg); }
-    .text-btn:disabled { opacity: 0.5; cursor: default; text-decoration: none; }
-    .row-links { display: flex; justify-content: space-between; }
   </style>
 </head>
 <body>
@@ -190,8 +184,7 @@
   </div>
 
   <div class="link-row">
-    <a href="/check" class="check-link" data-i18n="home_participant_link"></a>
-    <a href="/my-draws" class="check-link" data-i18n="home_my_draws_link"></a>
+    <a href="/draws" class="check-link" data-i18n="home_my_draws_link"></a>
   </div>
 
 </div>
@@ -211,7 +204,7 @@
     $('ownerLinked').textContent = t('home_linked_to').replace('{phone}', data.phone);
     $('ownerLinked').style.display = '';
     // Organisers who already own a draw were admitted by the passphrase once.
-    if (data.draws.length) $('passField').style.display = 'none';
+    if (data.draws.some(d => d.owner)) $('passField').style.display = 'none';
   }).catch(() => {});
 
   async function postJson(url, body) {
@@ -236,11 +229,12 @@
     const btn = $('createBtn');
     const form = readForm();
     if (!form.name || !form.ownerName) return showMsg('msg', 'error', t('home_fill_both'));
+    if (!loggedInPhone && !form.phone) return showMsg('msg', 'error', t('home_phone_required'));
 
     btn.disabled = true;
     $('msg').textContent = '';
 
-    if (form.phone && !loggedInPhone) {
+    if (!loggedInPhone) {
       btn.innerHTML = `<span class="spinner"></span> ${t('check_sending')}`;
       try {
         await postJson('/api/owner/otp/request', { phone: form.phone, creationSecret: form.creationSecret, forCreate: true });
