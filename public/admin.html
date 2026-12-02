@@ -82,7 +82,7 @@
     const card = document.getElementById('mainCard');
     if (status === 401) {
       return renderLogin(card, {
-        title: `<div style="text-align:center;padding-bottom:0.5rem"><div style="font-size:2.2rem;margin-bottom:0.6rem">🔐</div><p>${t('admin_login_title')}</p></div>`,
+        title: `<div style="text-align:center;padding-bottom:0.5rem">${lockIcon}<p>${t('admin_login_title')}</p></div>`,
         intro: t('admin_login_desc'),
         onDone: load,
       });

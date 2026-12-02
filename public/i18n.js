@@ -137,8 +137,9 @@
 
       // join
       join_strict: 'This draw is by invitation only. Ask {owner} to add you.',
-      join_check_invite_heading: 'Already invited? Resend my link.',
-      join_check_invite_btn: 'Resend invite link',
+      join_check_invite_heading: "Already invited? We'll text you your link again.",
+      join_check_invite_btn: 'Resend link',
+      join_start_own: 'Start your own draw →',
       join_check_invite_sent: 'Invite link resent to {phone}. Check your SMS!',
       join_check_invite_confirmed: "You're already confirmed! You'll receive your assignment by SMS when the draw happens.",
       join_check_invite_drawn: 'Names have already been drawn. Open “My draws” to see your assignment.',
@@ -331,8 +332,9 @@
 
       // join
       join_strict: 'Diese Wichtelrunde ist nur auf Einladung. Bitte {owner}, dich hinzuzufügen.',
-      join_check_invite_heading: 'Bereits eingeladen? Link erneut senden.',
-      join_check_invite_btn: 'Einladungslink erneut senden',
+      join_check_invite_heading: 'Bereits eingeladen? Wir schicken dir deinen Link nochmals per SMS.',
+      join_check_invite_btn: 'Link erneut senden',
+      join_start_own: 'Eigene Wichtelrunde starten →',
       join_check_invite_sent: 'Einladungslink erneut an {phone} gesendet. Schau in deine SMS!',
       join_check_invite_confirmed: 'Du bist bereits bestätigt! Du erhältst deine Zuteilung per SMS nach der Auslosung.',
       join_check_invite_drawn: 'Es wurde bereits ausgelost. Öffne „Meine Wichtelrunden“, um deine Zuteilung zu sehen.',
@@ -401,6 +403,9 @@
     const lang = getLang();
     return T[lang]?.[key] ?? T.en[key] ?? key;
   };
+
+  // Gold outline padlock in a faint ring, matching the line icons on the forms (Lucide "lock" shape)
+  window.lockIcon = '<span class="icon-ring" aria-hidden="true"><svg viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>';
 
   // esc shared across all pages
   window.esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');

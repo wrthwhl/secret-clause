@@ -28,14 +28,38 @@
 
 body {
   font-family: 'Inter', system-ui, sans-serif;
-  background: var(--bg);
   color: var(--fg);
   min-height: 100%;
   padding-left:  max(16px, env(safe-area-inset-left,  0px));
   padding-right: max(16px, env(safe-area-inset-right, 0px));
   padding-block: 1.25rem 2rem;
 }
-html { background: var(--bg); }
+/* Lighter green behind the header and card, deepening towards the edges, plus a faint grain
+   so the green reads like heavy card stock rather than a flat screen colour. */
+html {
+  background-color: var(--bg);
+  background-image: radial-gradient(ellipse 90% 70% at 50% 18%, #134330 0%, var(--bg) 55%, #061C12 100%);
+  background-attachment: fixed;
+  min-height: 100%;
+}
+body { isolation: isolate; position: relative; }
+body::before {
+  content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: 0.05;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.6 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* Gold outline icon in a faint ring (padlock on the login and invite-only screens) */
+.icon-ring {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 56px; height: 56px; border-radius: 50%; margin-bottom: 0.75rem;
+  border: 1px solid var(--frame); background: var(--gold-soft);
+}
+.icon-ring svg { width: 24px; height: 24px; fill: none; stroke: var(--gold); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Quiet link under a card */
+.page-link { text-align: center; font-size: 0.85rem; }
+.page-link a { color: var(--muted); }
+.page-link a:hover { color: var(--fg); }
 
 .page { max-width: 520px; margin: 0 auto; display: flex; flex-direction: column; gap: 1.25rem; }
 
@@ -45,8 +69,8 @@ html { background: var(--bg); }
 .logo, .hero { position: relative; isolation: isolate; }
 .logo::before, .hero::before {
   content: ''; position: absolute; z-index: -1; left: 50%; top: var(--glow-top, 44px);
-  width: 220px; height: 220px; transform: translate(-50%, -50%); border-radius: 50%;
-  background: radial-gradient(closest-side, rgba(208, 172, 92, 0.16), transparent);
+  width: 340px; height: 340px; transform: translate(-50%, -50%); border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(92, 150, 112, 0.16), rgba(92, 150, 112, 0.05) 55%, transparent);
   pointer-events: none;
 }
 .logo .pine, .hero-icon {

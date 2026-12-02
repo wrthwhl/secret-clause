@@ -73,7 +73,7 @@
   function renderSignIn(name, notice) {
     renderLogin(card, {
       title: `<div class="center" style="padding-top:0">
-          <div class="big-icon">🔐</div>
+          ${lockIcon}
           ${name ? `<p class="round-name">${esc(name)}</p>` : ''}
           <p style="margin-top:0.5rem">${t('round_login_title')}</p>
         </div>
