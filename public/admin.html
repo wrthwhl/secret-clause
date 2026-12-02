@@ -126,8 +126,6 @@
     render(drawData);
   }
 
-  // 'Ben, Lea und Tom' / 'Ben, Lea, and Tom'
-  const nameList = (people) => new Intl.ListFormat(getLang(), { type: 'conjunction' }).format(people.map(p => p.name));
   const lastEntry = (p) => p.smsLog?.[p.smsLog.length - 1];
   // Twilio codes that point at the SMS account setup rather than the recipient's number.
   const ACCOUNT_ERRORS = new Set(['20003', '70051', '21608', '21408']);
@@ -244,7 +242,7 @@
           ${confirmed.length < minPeople
             ? `<p class="draw-hint">${t('admin_min_people').replace('{n}', minPeople)}</p>`
             : pending.length
-              ? `<p class="draw-hint warn">${icon('alert')} ${th(pending.length === 1 ? 'admin_pending_left_out_one' : 'admin_pending_left_out_many', { names: nameList(pending) })}${data.isTest ? '' : ` ${t('admin_cant_undo_short')}`}</p>`
+              ? `<p class="draw-hint warn">${icon('alert')} ${pending.length === 1 ? th('admin_pending_left_out_one', { name: pending[0].name }) : th('admin_pending_left_out_many', { n: pending.length })}</p>`
               : !data.isTest ? `<p class="draw-hint">${t('admin_cant_undo')}</p>` : ''}
           <div id="drawMsg"></div>
         </div>` : `
@@ -422,9 +420,11 @@
 
   async function draw() {
     const pending = drawData.participants.filter(p => p.status === 'pending');
-    const question = pending.length
-      ? t('admin_draw_confirm_pending').replace('{names}', nameList(pending)).replace('{n}', drawData.participants.length - pending.length)
-      : t('admin_draw_confirm');
+    const question = !pending.length
+      ? t(drawData.isTest ? 'admin_draw_confirm_test' : 'admin_draw_confirm')
+      : pending.length === 1
+        ? t('admin_draw_confirm_pending_one').replace('{name}', () => pending[0].name)
+        : t('admin_draw_confirm_pending_many').replace('{list}', () => pending.map(p => `• ${p.name}`).join('\n'));
     if (!confirm(question)) return;
     const btn = document.getElementById('drawBtn');
     const msg = document.getElementById('drawMsg');
