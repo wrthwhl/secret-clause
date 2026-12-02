@@ -47,6 +47,9 @@
     /* Quiet text toggle under the phone number; min 32px hit area */
     .sms-toggle { background: none; border: 0; padding: 0.35rem 0; margin: -0.35rem 0; cursor: pointer; color: var(--muted); font: inherit; font-size: 0.75rem; text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 2px; }
     .sms-toggle:hover, .sms-toggle[aria-expanded="true"] { color: var(--fg); }
+    .sms-toggle { display: inline-flex; align-items: center; gap: 0.2rem; }
+    .sms-toggle .caret { transition: transform 0.15s; }
+    .sms-toggle[aria-expanded="true"] .caret { transform: rotate(180deg); }
     .quiet-link { margin-top: 1rem; }
     .quiet-link > div { margin-bottom: 0 !important; }
     .quiet-link label { color: var(--muted); }
@@ -139,7 +142,7 @@
     if (!failed.length) return '';
     const action = (p) => {
       if (drawn) return `<button class="btn btn-ghost" style="font-size:0.72rem;padding:0.1rem 0.5rem" data-notify-id="${p.id}" data-notify-name="${esc(p.name)}">${t('admin_resend_assignment_btn')}</button>`;
-      if (p.status === 'pending') return `<button class="btn btn-ghost" style="font-size:0.72rem;padding:0.1rem 0.5rem" data-resend-id="${p.id}" data-resend-name="${esc(p.name)}">${t('admin_resend_invite_btn')}</button>`;
+      if (p.status === 'pending') return `<button class="btn btn-ghost" style="font-size:0.72rem;padding:0.1rem 0.5rem" data-resend-id="${p.id}" data-resend-name="${esc(p.name)}">${t('admin_resend_btn')}</button>`;
       return '';
     };
     return `
@@ -192,7 +195,7 @@
                   <span class="person-name">${esc(p.name)}</span>
                   <span class="person-sub">
                     <span class="person-phone">${esc(formatPhone(p.phone))}</span>
-                    ${p.smsLog?.length ? `<button class="sms-toggle" data-sms-id="${p.id}" aria-controls="sms-${p.id}" aria-expanded="false">${th('admin_sms_show', { n: p.smsLog.length })}</button>` : ''}
+                    ${p.smsLog?.length ? `<button class="sms-toggle" data-sms-id="${p.id}" aria-controls="sms-${p.id}" aria-expanded="false"><span>${th('admin_sms_show', { n: p.smsLog.length })}</span>${icon('chevron', 'caret')}</button>` : ''}
                   </span>
                 </div>
                 ${!drawn ? `<button class="icon-btn" data-delete-id="${p.id}" data-delete-name="${esc(p.name)}" aria-label="${th('admin_remove_label', { name: p.name })}" title="${th('admin_remove_label', { name: p.name })}">${icon('x')}</button>` : ''}
@@ -254,7 +257,7 @@
       box.hidden = !box.hidden;
       sms.setAttribute('aria-expanded', String(!box.hidden));
       const n = drawData.participants.find(p => String(p.id) === sms.dataset.smsId)?.smsLog.length;
-      sms.textContent = box.hidden ? th('admin_sms_show', { n }) : t('admin_sms_hide');
+      sms.firstElementChild.textContent = box.hidden ? th('admin_sms_show', { n }) : t('admin_sms_hide');
       return;
     }
     const resend = e.target.closest('[data-resend-id]');

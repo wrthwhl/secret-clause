@@ -84,7 +84,6 @@
       admin_alert_hint_drawn: 'Try again in a moment. If it keeps failing, the number is probably wrong.',
       admin_alert_hint_account: "This is a problem with the SMS account (Twilio), not the number. Fix it there, then resend.",
       admin_resend_assignment_btn: 'Resend assignment',
-      admin_resend_invite_btn: 'Resend invite',
       admin_assignment_resent: 'Assignment resent to {name}.',
       badge_test: 'Test',
       code_resend: 'Send code again',
@@ -287,7 +286,6 @@
       admin_alert_hint_drawn: 'Versuche es gleich nochmals. Schlägt es wieder fehl, ist die Nummer wahrscheinlich falsch.',
       admin_alert_hint_account: 'Das liegt am SMS-Konto (Twilio), nicht an der Nummer. Behebe es dort und sende dann erneut.',
       admin_resend_assignment_btn: 'Zuteilung erneut senden',
-      admin_resend_invite_btn: 'Einladung erneut senden',
       admin_assignment_resent: 'Zuteilung erneut an {name} gesendet.',
       badge_test: 'Test',
       code_resend: 'Code erneut senden',
@@ -438,6 +436,7 @@
     eye: '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>',
     message: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
     x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    chevron: '<path d="m6 9 6 6 6-6"/>',
   };
   window.icon = (name, cls = '') => `<svg class="ico${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
   window.iconRing = (name) => `<span class="icon-ring" aria-hidden="true"><svg viewBox="0 0 24 24">${ICONS[name]}</svg></span>`;
