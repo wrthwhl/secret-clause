@@ -1372,3 +1372,145 @@ describe('Failed invitations after accepting', () => {
     expect(mine.body.draws[0].owner.failedCount).toBe(0);
   });
 });
+
+// ── Auto-draw ──────────────────────────────────────────────────────────────
+
+describe('Auto-draw', () => {
+  // Invite-only round with n pending people; returns their invite tokens too.
+  async function setup(n, overrides = {}) {
+    const { adminToken } = await createDraw({ inviteMode: 'strict', autoDraw: true, ...overrides });
+    for (let i = 1; i <= n; i++) await addViaAdmin(adminToken, `P${i}`, `+4179100000${i}`);
+    const { id } = await getAdminDraw(adminToken);
+    const { rows } = await db.execute({ sql: 'SELECT id, token, invite_token FROM participants WHERE draw_id = ? ORDER BY id', args: [id] });
+    sendSms.mockClear();
+    return { adminToken, people: rows };
+  }
+  const accept = (p) => request(app).post(`/api/invite/${p.invite_token}/accept`).send();
+  const toggle = (adminToken, enabled) => request(app).post(`/api/admin/${adminToken}/auto-draw`).send({ enabled });
+  const assignmentCount = async () => Number((await db.execute('SELECT COUNT(*) AS n FROM assignments')).rows[0].n);
+
+  async function expectNotDrawn(adminToken) {
+    expect((await getAdminDraw(adminToken)).drawnAt).toBeNull();
+    expect(await assignmentCount()).toBe(0);
+    expect(sendSms).not.toHaveBeenCalled();
+  }
+  async function expectDrawnOnce(adminToken, n) {
+    expect((await getAdminDraw(adminToken)).drawnAt).toBeTruthy();
+    expect(await assignmentCount()).toBe(n);
+    expect(sendSms).toHaveBeenCalledTimes(n);
+  }
+
+  it('fires when the last person confirms, not before', async () => {
+    const { adminToken, people } = await setup(3);
+    await accept(people[0]);
+    await accept(people[1]);
+    await expectNotDrawn(adminToken);
+    expect((await accept(people[2])).status).toBe(200);
+    await expectDrawnOnce(adminToken, 3);
+  });
+
+  it('fires when the last person confirms on the round page', async () => {
+    const { adminToken, people } = await setup(3);
+    await accept(people[0]);
+    await accept(people[1]);
+    const { slug } = await getAdminDraw(adminToken);
+    const login = await request(app).post(`/api/r/${slug}/session`).send({ token: people[2].token });
+    const cookie = login.headers['set-cookie'].find(c => c.startsWith('sc_owner=')).split(';')[0];
+    expect((await request(app).post(`/api/r/${slug}/accept`).set('Cookie', cookie)).status).toBe(200);
+    await expectDrawnOnce(adminToken, 3);
+  });
+
+  it('is off by default', async () => {
+    const { adminToken, people } = await setup(3, { autoDraw: undefined });
+    expect((await getAdminDraw(adminToken)).autoDraw).toBe(false);
+    for (const p of people) await accept(p);
+    await expectNotDrawn(adminToken);
+  });
+
+  it('does not exist for open-link rounds', async () => {
+    const { adminToken } = await createDraw({ inviteMode: 'relaxed', autoDraw: true });
+    const { slug, autoDraw } = await getAdminDraw(adminToken);
+    expect(autoDraw).toBe(false);
+    expect((await toggle(adminToken, true)).status).toBe(400);
+    for (let i = 1; i <= 3; i++) {
+      await request(app).post(`/api/draws/${slug}/join`).send({ name: `P${i}`, phone: `+4179100000${i}` });
+    }
+    await expectNotDrawn(adminToken);
+  });
+
+  it('waits for the minimum: 3 in real rounds', async () => {
+    const { adminToken, people } = await setup(2);
+    for (const p of people) await accept(p);
+    await expectNotDrawn(adminToken);
+  });
+
+  it('needs only 2 in test rounds, and sends no SMS', async () => {
+    const { adminToken, people } = await setup(2, { isTest: true });
+    for (const p of people) await accept(p);
+    expect((await getAdminDraw(adminToken)).drawnAt).toBeTruthy();
+    expect(await assignmentCount()).toBe(2);
+    expect(sendSms).not.toHaveBeenCalled();
+  });
+
+  it('draws only once when the last two confirm at the same time', async () => {
+    const { adminToken, people } = await setup(4);
+    await accept(people[0]);
+    await accept(people[1]);
+    const rs = await Promise.all([accept(people[2]), accept(people[3])]);
+    expect(rs.map(r => r.status)).toEqual([200, 200]);
+    await expectDrawnOnce(adminToken, 4);
+  });
+
+  it('two manual draws at the same time: one wins, the other gets 409', async () => {
+    const { adminToken, people } = await setup(3, { autoDraw: false });
+    for (const p of people) await accept(p);
+    const draw = () => request(app).post(`/api/admin/${adminToken}/draw`).send();
+    const rs = await Promise.all([draw(), draw()]);
+    expect(rs.map(r => r.status).sort()).toEqual([200, 409]);
+    await expectDrawnOnce(adminToken, 3);
+  });
+
+  it('a failed SMS does not break confirming', async () => {
+    const { adminToken, people } = await setup(3);
+    await accept(people[0]);
+    await accept(people[1]);
+    sendSms.mockRejectedValueOnce(new Error('nope'));
+    expect((await accept(people[2])).status).toBe(200);
+    await expectDrawnOnce(adminToken, 3);
+  });
+
+  it('removing the last pending person draws for the rest', async () => {
+    const { adminToken, people } = await setup(4);
+    for (const p of people.slice(0, 3)) await accept(p);
+    await expectNotDrawn(adminToken);
+    const r = await request(app).delete(`/api/admin/${adminToken}/participants/${people[3].id}`);
+    expect(r.body).toEqual({ success: true, drawn: true });
+    await expectDrawnOnce(adminToken, 3);
+  });
+
+  it('removing one of two pending people does not draw', async () => {
+    const { adminToken, people } = await setup(5);
+    for (const p of people.slice(0, 3)) await accept(p);
+    await request(app).delete(`/api/admin/${adminToken}/participants/${people[4].id}`);
+    await expectNotDrawn(adminToken);
+  });
+
+  it('can be switched on and off later', async () => {
+    const { adminToken, people } = await setup(3, { autoDraw: false });
+    expect((await toggle(adminToken, true)).body).toEqual({ success: true, autoDraw: true, drawn: false });
+    expect((await getAdminDraw(adminToken)).autoDraw).toBe(true);
+    await toggle(adminToken, false);
+    for (const p of people) await accept(p);
+    await expectNotDrawn(adminToken);
+    // Everyone has confirmed by now, so switching it on draws straight away.
+    expect((await toggle(adminToken, true)).body.drawn).toBe(true);
+    await expectDrawnOnce(adminToken, 3);
+    expect((await toggle(adminToken, false)).status).toBe(409);
+  });
+
+  it('the switch rejects unknown rounds and non-boolean values', async () => {
+    expect((await toggle('nope', true)).status).toBe(404);
+    const { adminToken } = await setup(0);
+    expect((await toggle(adminToken, 'yes')).status).toBe(400);
+  });
+});

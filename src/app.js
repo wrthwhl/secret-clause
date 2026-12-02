@@ -114,10 +114,83 @@ app.use(express.json());
 app.use(cookieParser());
 app.use(express.static(join(process.cwd(), 'public')));
 
+const minParticipants = (draw) => (draw.is_test ? 2 : 3);
+
+// Draws a round: saves the assignments and texts everyone. Used by the organiser's button and by auto-draw.
+// `auto` draws only if auto-draw is still on and nobody is pending at the moment of saving.
+async function runDraw(draw, { auto = false } = {}) {
+  if (draw.drawn_at) return { status: 409, error: 'Draw already completed.' };
+
+  const { rows: participants } = await db.execute({
+    sql: "SELECT * FROM participants WHERE draw_id = ? AND status = 'confirmed'",
+    args: [draw.id],
+  });
+  const min = minParticipants(draw);
+  if (participants.length < min) return { status: 400, error: `Need at least ${min} confirmed participants.` };
+
+  const result = drawAssignments(participants);
+  if (!result) return { status: 500, error: 'Could not find a valid draw. Try again.' };
+
+  // Two draws may run at once (e.g. the last two people confirm together). Every statement carries the
+  // same condition inside one write transaction, so only the first one saves anything.
+  const open = `EXISTS (SELECT 1 FROM draws d WHERE d.id = ? AND d.drawn_at IS NULL${auto
+    ? ` AND d.auto_draw = 1
+        AND NOT EXISTS (SELECT 1 FROM participants p WHERE p.draw_id = d.id AND p.status = 'pending')
+        AND (SELECT COUNT(*) FROM participants p WHERE p.draw_id = d.id) = ${participants.length}`
+    : ''})`;
+  const stmts = result.map(({ giverId, receiverId }) => ({
+    sql: `INSERT INTO assignments (draw_id, giver_id, receiver_id) SELECT ?, ?, ? WHERE ${open}`,
+    args: [draw.id, giverId, receiverId, draw.id],
+  }));
+  stmts.push({ sql: `UPDATE draws SET drawn_at = datetime('now') WHERE id = ? AND ${open}`, args: [draw.id, draw.id] });
+  const saved = await db.batch(stmts, 'write');
+  if (!saved[saved.length - 1].rowsAffected) return { status: 409, error: 'Draw already completed.' };
+
+  const participantMap = Object.fromEntries(participants.map(p => [p.id, p]));
+  const errors = [];
+  const testLog = [];
+
+  await Promise.allSettled(result.map(async ({ giverId, receiverId }) => {
+    const giver = participantMap[giverId];
+    const receiver = participantMap[receiverId];
+    const viewUrl = `${BASE_URL}/view/${giver.token}`;
+    const msg = assignmentMessage(receiver.name, roundLink(draw.slug, giver.token));
+
+    if (draw.is_test) {
+      testLog.push({ giver: giver.name, receiver: receiver.name, viewUrl });
+      console.log(`[TEST] SMS to ${giver.name} (${giver.phone}): ${msg}`);
+    } else {
+      try {
+        await sendToParticipant(giver.id, giver.phone, msg, 'assignment');
+      } catch (err) {
+        errors.push({ id: giver.id, name: giver.name, error: err.message });
+      }
+    }
+  }));
+
+  return { status: 200, success: true, smsFailed: errors, testLog: draw.is_test ? testLog : undefined };
+}
+
+// Draws if the round is invite-only, auto-draw is on and everyone has confirmed. Returns whether it drew.
+// Never throws: confirming or removing a person must succeed even if the draw doesn't.
+async function maybeAutoDraw(drawId) {
+  try {
+    const { rows } = await db.execute({
+      sql: `SELECT * FROM draws WHERE id = ? AND invite_mode = 'strict' AND auto_draw = 1 AND drawn_at IS NULL
+            AND NOT EXISTS (SELECT 1 FROM participants WHERE draw_id = draws.id AND status = 'pending')`,
+      args: [drawId],
+    });
+    return rows.length > 0 && (await runDraw(rows[0], { auto: true })).status === 200;
+  } catch (err) {
+    console.error('Auto-draw error:', err.message);
+    return false;
+  }
+}
+
 // ── Draws ──────────────────────────────────────────────────────────────────
 
 app.post('/api/draws', async (req, res) => {
-  const { name, ownerName, isTest, inviteMode, creationSecret } = req.body;
+  const { name, ownerName, isTest, inviteMode, autoDraw, creationSecret } = req.body;
   const CREATION_SECRET = process.env.CREATION_SECRET;
   const ownerPhone = await getSessionPhone(req);
   // Every round has a verified owner; that login is the organiser's admin access.
@@ -133,8 +206,8 @@ app.post('/api/draws', async (req, res) => {
   const adminToken = nanoid(32);
   const mode = inviteMode === 'strict' ? 'strict' : 'relaxed';
   await db.execute({
-    sql: 'INSERT INTO draws (name, slug, admin_token, owner_name, is_test, invite_mode, owner_phone) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    args: [name.trim(), slug, adminToken, ownerName.trim(), isTest ? 1 : 0, mode, ownerPhone],
+    sql: 'INSERT INTO draws (name, slug, admin_token, owner_name, is_test, invite_mode, owner_phone, auto_draw) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    args: [name.trim(), slug, adminToken, ownerName.trim(), isTest ? 1 : 0, mode, ownerPhone, mode === 'strict' && autoDraw === true ? 1 : 0],
   });
   res.json({
     adminUrl: adminUrl(slug),
@@ -192,6 +265,7 @@ app.get('/api/admin/:token', async (req, res) => {
     slug: draw.slug,
     isTest: !!draw.is_test,
     inviteMode: draw.invite_mode,
+    autoDraw: !!draw.auto_draw,
     drawnAt: draw.drawn_at,
     inviteUrl: `${BASE_URL}/join/${draw.slug}`,
     participants: participants.map(p => ({ id: p.id, name: p.name, phone: p.phone, status: p.status, joined_at: p.joined_at, smsLog: smsLogByParticipant[p.id] || [] })),
@@ -269,7 +343,9 @@ app.delete('/api/admin/:token/participants/:id', async (req, res) => {
     { sql: 'DELETE FROM sms_log WHERE participant_id IN (SELECT id FROM participants WHERE id = ? AND draw_id = ?)', args: [req.params.id, draw.id] },
     { sql: 'DELETE FROM participants WHERE id = ? AND draw_id = ?', args: [req.params.id, draw.id] },
   ], 'write');
-  res.json({ success: true });
+  // The last pending person may just have been removed.
+  const drawn = await maybeAutoDraw(draw.id);
+  res.json({ success: true, drawn });
 });
 
 app.post('/api/admin/:token/participants/:id/notify', async (req, res) => {
@@ -323,54 +399,26 @@ app.post('/api/admin/:token/participants/:id/resend', async (req, res) => {
   res.json({ success: true });
 });
 
-app.post('/api/admin/:token/draw', async (req, res) => {
+// Turn auto-draw on or off. Turning it on when everyone has already confirmed draws straight away.
+app.post('/api/admin/:token/auto-draw', async (req, res) => {
   const { rows } = await db.execute({ sql: 'SELECT * FROM draws WHERE admin_token = ?', args: [req.params.token] });
   if (!rows.length) return res.status(404).json({ error: 'Draw not found.' });
   const draw = rows[0];
   if (draw.drawn_at) return res.status(409).json({ error: 'Draw already completed.' });
+  if (draw.invite_mode !== 'strict') return res.status(400).json({ error: 'Only available in strict mode.' });
+  const { enabled } = req.body;
+  if (typeof enabled !== 'boolean') return res.status(400).json({ error: 'enabled must be true or false.' });
 
-  const { rows: participants } = await db.execute({
-    sql: "SELECT * FROM participants WHERE draw_id = ? AND status = 'confirmed'",
-    args: [draw.id],
-  });
-  const min = draw.is_test ? 2 : 3;
-  if (participants.length < min) {
-    return res.status(400).json({ error: `Need at least ${min} confirmed participants.` });
-  }
+  await db.execute({ sql: 'UPDATE draws SET auto_draw = ? WHERE id = ?', args: [enabled ? 1 : 0, draw.id] });
+  const drawn = enabled && await maybeAutoDraw(draw.id);
+  res.json({ success: true, autoDraw: enabled, drawn });
+});
 
-  const result = drawAssignments(participants);
-  if (!result) return res.status(500).json({ error: 'Could not find a valid draw. Try again.' });
-
-  const stmts = result.map(({ giverId, receiverId }) => ({
-    sql: 'INSERT INTO assignments (draw_id, giver_id, receiver_id) VALUES (?, ?, ?)',
-    args: [draw.id, giverId, receiverId],
-  }));
-  stmts.push({ sql: "UPDATE draws SET drawn_at = datetime('now') WHERE id = ?", args: [draw.id] });
-  await db.batch(stmts, 'write');
-
-  const participantMap = Object.fromEntries(participants.map(p => [p.id, p]));
-  const errors = [];
-  const testLog = [];
-
-  await Promise.allSettled(result.map(async ({ giverId, receiverId }) => {
-    const giver = participantMap[giverId];
-    const receiver = participantMap[receiverId];
-    const viewUrl = `${BASE_URL}/view/${giver.token}`;
-    const msg = assignmentMessage(receiver.name, roundLink(draw.slug, giver.token));
-
-    if (draw.is_test) {
-      testLog.push({ giver: giver.name, receiver: receiver.name, viewUrl });
-      console.log(`[TEST] SMS to ${giver.name} (${giver.phone}): ${msg}`);
-    } else {
-      try {
-        await sendToParticipant(giver.id, giver.phone, msg, 'assignment');
-      } catch (err) {
-        errors.push({ id: giver.id, name: giver.name, error: err.message });
-      }
-    }
-  }));
-
-  res.json({ success: true, smsFailed: errors, testLog: draw.is_test ? testLog : undefined });
+app.post('/api/admin/:token/draw', async (req, res) => {
+  const { rows } = await db.execute({ sql: 'SELECT * FROM draws WHERE admin_token = ?', args: [req.params.token] });
+  if (!rows.length) return res.status(404).json({ error: 'Draw not found.' });
+  const { status, ...body } = await runDraw(rows[0]);
+  res.status(status).json(body);
 });
 
 // ── Participants / Join ────────────────────────────────────────────────────
@@ -479,6 +527,7 @@ app.post('/api/invite/:inviteToken/accept', async (req, res) => {
     sql: "UPDATE participants SET status = 'confirmed', invite_token = NULL WHERE id = ?",
     args: [p.id],
   });
+  await maybeAutoDraw(p.draw_id);
   res.json({ success: true, token: p.token });
 });
 
@@ -744,6 +793,7 @@ app.post('/api/r/:slug/accept', async (req, res) => {
     sql: "UPDATE participants SET status = 'confirmed', invite_token = NULL WHERE id = ?",
     args: [a.participant.id],
   });
+  await maybeAutoDraw(a.draw.id);
   res.json({ success: true });
 });
 

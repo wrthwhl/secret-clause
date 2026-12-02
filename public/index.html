@@ -103,6 +103,9 @@
     .test-label { font-size: 0.8rem; color: var(--fg); opacity: 0.85; }
     .test-toggle:has(input:checked) .test-label { color: var(--gold); }
 
+    .test-toggle[hidden] { display: none; }
+    .auto-hint { font-size: 0.73rem; color: var(--muted); }
+
     .check-link {
       display: flex; align-items: center; justify-content: center;
       gap: 0.5rem; padding: 0.8rem 1rem;
@@ -164,6 +167,11 @@
           </label>
         </div>
       </div>
+
+      <label class="test-toggle" for="autoDraw" id="autoDrawField" hidden>
+        <input type="checkbox" id="autoDraw">
+        <span class="test-label"><span data-i18n="auto_draw_label"></span><br><span class="auto-hint" data-i18n="auto_draw_hint"></span></span>
+      </label>
 
       <div class="field" id="passField">
         <label for="creationSecret" data-i18n="home_passphrase"></label>
@@ -227,6 +235,13 @@
     if (data.draws.some(d => d.owner)) $('passField').style.display = 'none';
   }).catch(() => {});
 
+  // Auto-draw only makes sense when there is a fixed guest list to wait for.
+  const inviteMode = () => document.querySelector('input[name="inviteMode"]:checked').value;
+  const syncAutoDraw = () => { $('autoDrawField').hidden = inviteMode() !== 'strict'; };
+  document.querySelectorAll('input[name="inviteMode"]').forEach(el => el.addEventListener('change', syncAutoDraw));
+  syncAutoDraw(); // browsers may restore the choice on reload
+  window.addEventListener('pageshow', syncAutoDraw);
+
   async function postJson(url, body) {
     const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const data = await r.json();
@@ -240,7 +255,8 @@
       ownerName: $('ownerName').value.trim(),
       phone: $('ownerPhone').value.trim(),
       isTest: $('isTest').checked,
-      inviteMode: document.querySelector('input[name="inviteMode"]:checked').value,
+      inviteMode: inviteMode(),
+      autoDraw: inviteMode() === 'strict' && $('autoDraw').checked,
       creationSecret: $('creationSecret').value,
     };
   }

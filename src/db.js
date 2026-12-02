@@ -97,6 +97,8 @@ export async function initDb() {
     `ALTER TABLE sms_log ADD COLUMN error TEXT DEFAULT NULL`,
     // NULL = full session from the SMS code; set = session from an SMS link, limited to that participant.
     `ALTER TABLE owner_sessions ADD COLUMN participant_id INTEGER DEFAULT NULL`,
+    // Invite-only rounds: draw by itself once everyone has confirmed (opt-in).
+    `ALTER TABLE draws ADD COLUMN auto_draw INTEGER NOT NULL DEFAULT 0`,
   ];
   for (const sql of migrations) {
     try { await db.execute(sql); } catch {}

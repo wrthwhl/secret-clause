@@ -52,6 +52,10 @@
     .sms-toggle[aria-expanded="true"] .caret { transform: rotate(180deg); }
     .draw-hint { font-size: 0.8rem; color: var(--muted); text-align: center; margin-top: 0.5rem; }
     .draw-hint.warn { color: #E8A15C; }
+    .auto-draw { display: flex; align-items: flex-start; gap: 0.6rem; margin: 1rem 0 0; padding: 0.6rem 0.75rem; border-radius: 8px; border: 1px solid var(--input-border); background: var(--field); cursor: pointer; text-transform: none; letter-spacing: normal; font-weight: 400; font-size: 0.82rem; color: var(--fg); }
+    .auto-draw:has(input:checked) { background: var(--gold-soft); border-color: var(--gold); }
+    .auto-draw input { accent-color: var(--gold); flex-shrink: 0; margin-top: 0.15rem; width: auto; }
+    .auto-draw .hint { display: block; color: var(--muted); font-size: 0.75rem; margin-top: 0.15rem; }
     .quiet-link { margin-top: 1rem; }
     .quiet-link > div { margin-bottom: 0 !important; }
     .quiet-link label { color: var(--muted); }
@@ -221,6 +225,12 @@
         </div>
         <div id="addMsg"></div>
 
+        ${isStrict ? `
+        <label class="auto-draw">
+          <input type="checkbox" id="autoDraw" ${data.autoDraw ? 'checked' : ''} onchange="setAutoDraw(this)">
+          <span>${t('auto_draw_label')}<span class="hint">${t('auto_draw_hint')}</span></span>
+        </label>` : ''}
+
         <div class="divider" style="margin-top:1rem"></div>
         <div style="margin-top:1rem">
           <button class="btn ${pending.length ? 'btn-ghost' : 'btn-primary'}" id="drawBtn" style="width:100%" onclick="draw()"
@@ -315,8 +325,38 @@
     if (reload) setTimeout(() => { msg.textContent = ''; load(); }, 1200);
   }
 
+  const readyToDraw = (people) => people.length >= (drawData.isTest ? 2 : 3) && people.every(p => p.status === 'confirmed');
+
+  async function setAutoDraw(box) {
+    const enabled = box.checked;
+    // Everyone is in already, so switching it on means drawing right now.
+    if (enabled && readyToDraw(drawData.participants) && !confirm(t('auto_draw_confirm_now'))) {
+      box.checked = false;
+      return;
+    }
+    box.disabled = true;
+    try {
+      const r = await fetch(`/api/admin/${token}/auto-draw`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled }),
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error);
+      drawData.autoDraw = data.autoDraw;
+      if (data.drawn) return load();
+    } catch (err) {
+      box.checked = !enabled;
+      flash('error', err.message);
+    }
+    box.disabled = false;
+  }
+
   async function deleteParticipant(participantId, name) {
-    if (!confirm(t('admin_remove_confirm').replace('{name}', name))) return;
+    const question = t('admin_remove_confirm').replace('{name}', name);
+    const rest = drawData.participants.filter(p => String(p.id) !== participantId);
+    const warning = drawData.autoDraw && readyToDraw(rest) ? ` ${t('admin_remove_draws')}` : '';
+    if (!confirm(question + warning)) return;
     try {
       const r = await fetch(`/api/admin/${token}/participants/${participantId}`, { method: 'DELETE' });
       const data = await r.json();
