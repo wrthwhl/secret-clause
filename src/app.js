@@ -399,7 +399,8 @@ app.post('/api/admin/:token/participants/:id/resend', async (req, res) => {
   res.json({ success: true });
 });
 
-// Turn auto-draw on or off. Turning it on when everyone has already confirmed draws straight away.
+// Turn auto-draw on or off. This never draws by itself: if everyone has confirmed already, it is refused
+// (checked in the same statement, as the organiser's page may be out of date).
 app.post('/api/admin/:token/auto-draw', async (req, res) => {
   const { rows } = await db.execute({ sql: 'SELECT * FROM draws WHERE admin_token = ?', args: [req.params.token] });
   if (!rows.length) return res.status(404).json({ error: 'Draw not found.' });
@@ -409,9 +410,18 @@ app.post('/api/admin/:token/auto-draw', async (req, res) => {
   const { enabled } = req.body;
   if (typeof enabled !== 'boolean') return res.status(400).json({ error: 'enabled must be true or false.' });
 
-  await db.execute({ sql: 'UPDATE draws SET auto_draw = ? WHERE id = ?', args: [enabled ? 1 : 0, draw.id] });
-  const drawn = enabled && await maybeAutoDraw(draw.id);
-  res.json({ success: true, autoDraw: enabled, drawn });
+  if (!enabled) {
+    await db.execute({ sql: 'UPDATE draws SET auto_draw = 0 WHERE id = ?', args: [draw.id] });
+    return res.json({ success: true, autoDraw: false });
+  }
+  const { rowsAffected } = await db.execute({
+    sql: `UPDATE draws SET auto_draw = 1 WHERE id = ? AND drawn_at IS NULL AND (
+            EXISTS (SELECT 1 FROM participants WHERE draw_id = draws.id AND status = 'pending')
+            OR (SELECT COUNT(*) FROM participants WHERE draw_id = draws.id) < ?)`,
+    args: [draw.id, minParticipants(draw)],
+  });
+  if (!rowsAffected) return res.status(409).json({ error: 'Everyone has already confirmed.', allConfirmed: true });
+  res.json({ success: true, autoDraw: true });
 });
 
 app.post('/api/admin/:token/draw', async (req, res) => {

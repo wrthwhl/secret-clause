@@ -171,6 +171,8 @@
     const confirmed = data.participants.filter(p => p.status === 'confirmed');
     const pending = data.participants.filter(p => p.status === 'pending');
     const minPeople = data.isTest ? 2 : 3;
+    // Only useful while there is someone to wait for; once on, it stays visible so it can be switched off.
+    const showAutoDraw = isStrict && (data.autoDraw || (data.participants.length >= minPeople && pending.length > 0));
     const pendingSuffix = pending.length ? `, ${pending.length} ${t('admin_pending_count')}` : '';
 
     card.innerHTML = `
@@ -225,7 +227,7 @@
         </div>
         <div id="addMsg"></div>
 
-        ${isStrict ? `
+        ${showAutoDraw ? `
         <label class="auto-draw">
           <input type="checkbox" id="autoDraw" ${data.autoDraw ? 'checked' : ''} onchange="setAutoDraw(this)">
           <span>${t('auto_draw_label')}<span class="hint">${t('auto_draw_hint')}</span></span>
@@ -329,11 +331,6 @@
 
   async function setAutoDraw(box) {
     const enabled = box.checked;
-    // Everyone is in already, so switching it on means drawing right now.
-    if (enabled && readyToDraw(drawData.participants) && !confirm(t('auto_draw_confirm_now'))) {
-      box.checked = false;
-      return;
-    }
     box.disabled = true;
     try {
       const r = await fetch(`/api/admin/${token}/auto-draw`, {
@@ -342,9 +339,12 @@
         body: JSON.stringify({ enabled }),
       });
       const data = await r.json();
+      if (data.allConfirmed) {
+        await load();
+        return flash('success', t('auto_draw_all_confirmed'));
+      }
       if (!r.ok) throw new Error(data.error);
       drawData.autoDraw = data.autoDraw;
-      if (data.drawn) return load();
     } catch (err) {
       box.checked = !enabled;
       flash('error', err.message);

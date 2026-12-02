@@ -1497,15 +1497,23 @@ describe('Auto-draw', () => {
 
   it('can be switched on and off later', async () => {
     const { adminToken, people } = await setup(3, { autoDraw: false });
-    expect((await toggle(adminToken, true)).body).toEqual({ success: true, autoDraw: true, drawn: false });
+    expect((await toggle(adminToken, true)).body).toEqual({ success: true, autoDraw: true });
     expect((await getAdminDraw(adminToken)).autoDraw).toBe(true);
     await toggle(adminToken, false);
     for (const p of people) await accept(p);
     await expectNotDrawn(adminToken);
-    // Everyone has confirmed by now, so switching it on draws straight away.
-    expect((await toggle(adminToken, true)).body.drawn).toBe(true);
-    await expectDrawnOnce(adminToken, 3);
+    await request(app).post(`/api/admin/${adminToken}/draw`).send();
     expect((await toggle(adminToken, false)).status).toBe(409);
+  });
+
+  it('switching it on never draws: refused once everyone has confirmed', async () => {
+    const { adminToken, people } = await setup(3, { autoDraw: false });
+    for (const p of people) await accept(p);
+    const r = await toggle(adminToken, true);
+    expect(r.status).toBe(409);
+    expect(r.body.allConfirmed).toBe(true);
+    expect((await getAdminDraw(adminToken)).autoDraw).toBe(false);
+    await expectNotDrawn(adminToken);
   });
 
   it('the switch rejects unknown rounds and non-boolean values', async () => {
