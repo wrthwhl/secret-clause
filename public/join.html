@@ -42,6 +42,8 @@
     const r = await fetch(`/api/draws/${slug}`);
     if (!r.ok) { document.getElementById('mainCard').innerHTML = `<p style="color:var(--red)">${t('draw_not_found')}</p>`; return; }
     const data = await r.json();
+    // The server-side title is the German link preview text; in the tab, follow the page language.
+    document.title = `${data.name} · Secret Clause`;
 
     if (data.invite_mode === 'strict') {
       document.getElementById('mainCard').innerHTML = `
@@ -87,7 +89,7 @@
         </div>` : ''}
       <label for="name">${t('join_your_name')}</label>
       <input type="text" id="name" placeholder="${t('join_name_ph')}" maxlength="40" autocomplete="given-name">
-      <label for="phone">${t('join_phone')}</label>
+      <label for="phone">${t('home_your_phone')}</label>
       <input type="tel" id="phone" placeholder="${t('join_phone_ph')}" autocomplete="tel">
       <button class="btn btn-primary" id="joinBtn" onclick="join()">${t('join_btn')}</button>
       <div id="msg"></div>

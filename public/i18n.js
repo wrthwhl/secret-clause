@@ -28,7 +28,7 @@
       home_code_title: 'Check your phone',
       home_code_hint: 'Enter the 6-digit code we sent to {phone}.',
       home_code_back: '← Edit details',
-      home_passphrase_hint: "From your second draw on, your number is enough.",
+      home_passphrase_hint: "After your first draw, your number is enough.",
       home_verify_create: 'Verify & create draw',
       home_linked_to: '✓ This draw will be linked to {phone}',
       home_my_draws_link: 'Already in a draw? Open my draws →',
