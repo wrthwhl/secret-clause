@@ -1237,7 +1237,7 @@ describe('Link previews', () => {
   it('a round keeps one preview image, and rounds spread over all five', () => {
     expect(previewImage('abc123xy')).toBe(previewImage('abc123xy'));
     const images = new Set(Array.from({ length: 50 }, (_, i) => previewImage(`round${i}`)));
-    expect([...images].map(u => u.match(/\/og\/(\d)\.png$/)[1]).sort()).toEqual(['1', '2', '3', '4', '5']);
+    expect([...images].map(u => u.match(/\/og\/(\d)\.jpg$/)[1]).sort()).toEqual(['1', '2', '3', '4', '5']);
   });
 
   it('unknown rounds get the generic preview', async () => {

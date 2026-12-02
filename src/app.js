@@ -865,7 +865,7 @@ const attr = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').rep
 export function previewImage(slug) {
   let h = 0;
   for (const c of slug) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return `${BASE_URL}/og/${(h % PREVIEW_IMAGES) + 1}.png`;
+  return `${BASE_URL}/og/${(h % PREVIEW_IMAGES) + 1}.jpg`;
 }
 
 function withPreview(html, { title, description, image }) {
