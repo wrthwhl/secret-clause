@@ -19,15 +19,15 @@
   <meta property="og:image" content="https://secret-clause.wrthwhl.cloud/og/1.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Secret Clause: Wichteln, ganz einfach per SMS">
+  <meta property="og:image:alt" content="Secret Clause: Wichteln. Einfach, schnell, geheim.">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="stylesheet" href="/style.css">
   <style>
     .hero {
       text-align: center;
-      padding: 2.5rem 1rem 0.5rem;
+      padding: 0.75rem 1rem 0;
     }
-    .hero-icon { width: 140px; height: 140px; }
+    .hero-icon { width: 112px; height: 112px; }
     .hero h1 { font-size: clamp(1.6rem, 5.5vw, 2rem); }
     .hero p { color: var(--muted); font-size: 0.9rem; margin-top: 0.35rem; }
 
@@ -48,7 +48,7 @@
       padding: 0.85rem 0.8rem;
       border-radius: 10px;
       border: 1.5px solid var(--border);
-      background: var(--bg);
+      background: var(--field);
       cursor: pointer;
       transition: border-color 0.15s, background 0.15s;
       user-select: none;
@@ -57,30 +57,38 @@
     .mode-card, .test-toggle { text-transform: none; letter-spacing: normal; margin-bottom: 0; font-weight: 400; }
     .mode-card input[type="radio"] { position: absolute; opacity: 0; pointer-events: none; }
     .mode-card:has(input:checked) { border-color: var(--green); background: var(--green-soft); }
-    .mode-icon { font-size: 1.4rem; }
+    /* Outline icons (Lucide shapes), muted until their card is picked */
+    .mode-icon { width: 22px; height: 22px; fill: none; stroke: var(--muted); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; transition: stroke 0.15s; }
+    .mode-card:has(input:checked) .mode-icon { stroke: var(--gold); }
+    /* Radio dot in the top-right corner, so the picked card is obvious at a glance */
+    .mode-card::after {
+      content: ''; position: absolute; top: 0.7rem; right: 0.7rem;
+      width: 16px; height: 16px; border-radius: 50%;
+      border: 1.5px solid var(--muted); box-sizing: border-box;
+      transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+    }
+    .mode-card:has(input:checked)::after { border-color: var(--gold); background: var(--gold); box-shadow: inset 0 0 0 3px var(--surface); }
+    .mode-card:has(input:focus-visible) { outline: 2px solid var(--gold); outline-offset: 2px; }
     .mode-title { font-size: 0.875rem; font-weight: 600; }
     .mode-desc { font-size: 0.73rem; color: var(--muted); line-height: 1.4; }
     .mode-card:has(input:checked) .mode-desc { color: var(--green); opacity: 0.8; }
 
+    /* Looks like the plain inputs, with an outline key icon in front */
     .input-icon-wrap {
       display: flex; align-items: center;
-      border: 1px solid var(--border); border-radius: 8px;
-      background: var(--bg); overflow: hidden;
-      transition: border-color 0.15s;
+      border: 1px solid var(--input-border); border-radius: 6px;
+      background: var(--field); overflow: hidden;
+      transition: border-color 0.15s, box-shadow 0.15s;
     }
-    .input-icon-wrap:focus-within { border-color: var(--green); }
-    .input-prefix {
-      padding: 0 0.7rem; font-size: 1rem; color: var(--muted); flex-shrink: 0;
-      border-right: 1px solid var(--border);
-      height: 100%; display: flex; align-items: center;
-      background: var(--surface);
-    }
+    .input-icon-wrap:focus-within { border-color: var(--gold); box-shadow: 0 0 0 3px var(--gold-soft); }
+    .input-prefix { padding-left: 0.8rem; display: flex; align-items: center; flex-shrink: 0; }
+    .input-prefix svg { width: 18px; height: 18px; fill: none; stroke: var(--muted); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
     .input-icon-wrap input[type="password"] {
       flex: 1; border: none; background: transparent;
-      padding: 0.65rem 0.75rem; outline: none;
+      padding: 0.65rem 0.75rem 0.65rem 0.6rem; outline: none;
       font-family: 'Inter', sans-serif; font-size: 0.925rem; color: var(--fg);
     }
-    .input-icon-wrap input::placeholder { color: var(--muted); }
+    .input-icon-wrap input::placeholder { color: var(--muted); opacity: 0.55; }
 
     .test-toggle {
       display: flex; align-items: center; gap: 0.6rem;
@@ -109,7 +117,7 @@
 <div class="page">
 
   <div class="hero">
-    <img class="hero-icon" src="/santa.png" alt="" width="140" height="140">
+    <img class="hero-icon" src="/santa.png" alt="" width="112" height="112">
     <h1 class="brand-name">Secret Clause</h1>
     <p data-i18n="tagline"></p>
   </div>
@@ -142,13 +150,13 @@
         <div class="mode-grid">
           <label class="mode-card">
             <input type="radio" name="inviteMode" value="relaxed" checked>
-            <span class="mode-icon">🔗</span>
+            <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
             <span class="mode-title" data-i18n="home_mode_open"></span>
             <span class="mode-desc" data-i18n="home_mode_open_desc"></span>
           </label>
           <label class="mode-card">
             <input type="radio" name="inviteMode" value="strict">
-            <span class="mode-icon">✉️</span>
+            <svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
             <span class="mode-title" data-i18n="home_mode_strict"></span>
             <span class="mode-desc" data-i18n="home_mode_strict_desc"></span>
           </label>
@@ -158,7 +166,7 @@
       <div class="field" id="passField">
         <label for="creationSecret" data-i18n="home_passphrase"></label>
         <div class="input-icon-wrap">
-          <span class="input-prefix">🔑</span>
+          <span class="input-prefix"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/></svg></span>
           <input type="password" id="creationSecret" data-i18n-ph="home_passphrase_ph" placeholder="" autocomplete="off">
         </div>
         <span style="font-size:0.75rem;color:var(--muted)" data-i18n="home_passphrase_hint"></span>

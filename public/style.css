@@ -3,9 +3,10 @@
 /* One look, matching the link-preview images: deep green, cream text, gold accents and frames. */
 :root {
   --bg:         #0B2C1E;   /* page: the preview images' background */
-  --surface:    #0F3526;   /* cards, a shade lighter */
+  --surface:    #123B2A;   /* cards, lifted a few percent above the page */
   --field:      #092418;   /* inputs and inner rows, a shade darker */
   --border:     rgba(244, 239, 220, 0.14);
+  --input-border: rgba(244, 239, 220, 0.24);
   --frame:      rgba(208, 172, 92, 0.55);  /* thin gold lines, like the frame on the images */
   --fg:         #F4EFDC;   /* cream */
   --muted:      #A7B5AA;
@@ -32,16 +33,16 @@ body {
   min-height: 100%;
   padding-left:  max(16px, env(safe-area-inset-left,  0px));
   padding-right: max(16px, env(safe-area-inset-right, 0px));
-  padding-block: 2rem;
+  padding-block: 1.25rem 2rem;
 }
 html { background: var(--bg); }
 
 .page { max-width: 520px; margin: 0 auto; display: flex; flex-direction: column; gap: 1.25rem; }
 
-.logo { text-align: center; padding-block: 1.5rem; }
+.logo { text-align: center; padding-block: 0.5rem 1rem; }
 /* The cut-out Santa; his coat fades into the page at the bottom. */
 .logo .pine, .hero-icon {
-  display: block; margin: 0 auto; width: 104px; height: 104px;
+  display: block; margin: 0 auto; width: 88px; height: 88px;
   -webkit-mask-image: linear-gradient(to bottom, #000 72%, transparent 100%);
           mask-image: linear-gradient(to bottom, #000 72%, transparent 100%);
 }
@@ -54,22 +55,17 @@ html { background: var(--bg); }
   color: var(--gold);
   font-size: clamp(1.25rem, 4vw, 1.5rem);
   line-height: 1.1;
-  margin-top: 0.75rem;
+  margin-top: 0.5rem;
 }
 .logo p { color: var(--muted); font-size: 0.9rem; margin-top: 0.4rem; }
 
 .card {
   position: relative;
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--frame);  /* thin gold, like the frame on the preview images */
   border-radius: var(--radius);
   box-shadow: var(--shadow);
-  padding: 1.75rem;
-}
-/* Inset gold hairline, like the frame on the preview images */
-.card::before {
-  content: ''; position: absolute; inset: 7px; pointer-events: none;
-  border: 1px solid var(--frame); border-radius: 3px;
+  padding: 1.5rem;
 }
 .card-title {
   font-family: 'Playfair Display', Georgia, serif;
@@ -82,7 +78,7 @@ label { display: block; font-size: 0.82rem; font-weight: 600; color: var(--muted
 input[type="text"], input[type="tel"] {
   width: 100%;
   padding: 0.65rem 0.85rem;
-  border: 1px solid var(--border);
+  border: 1px solid var(--input-border);
   border-radius: 6px;
   background: var(--field);
   color: var(--fg);
@@ -92,8 +88,8 @@ input[type="text"], input[type="tel"] {
   transition: border-color 0.15s;
   margin-bottom: 1rem;
 }
-input:focus { border-color: var(--green); }
-input::placeholder { color: var(--muted); }
+input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px var(--gold-soft); }
+input::placeholder { color: var(--muted); opacity: 0.55; }
 
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem;

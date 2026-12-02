@@ -8,7 +8,7 @@
       // index
       home_title: 'Start a new draw',
       home_draw_name: 'Draw name',
-      home_draw_name_ph: 'e.g. Kunz Family Christmas 2025',
+      home_draw_name_ph: 'e.g. Kunz Family Christmas {year}',
       home_your_name: 'Your name',
       home_your_name_ph: 'e.g. Marco',
       home_who_joins: 'Who can join?',
@@ -202,7 +202,7 @@
       // index
       home_title: 'Neue Wichtelrunde starten',
       home_draw_name: 'Name der Wichtelrunde',
-      home_draw_name_ph: 'z.B. Familie Kunz Weihnachten 2025',
+      home_draw_name_ph: 'z.B. Familie Kunz Weihnachten {year}',
       home_your_name: 'Dein Name',
       home_your_name_ph: 'z.B. Marco',
       home_who_joins: 'Wer kann mitmachen?',
@@ -415,17 +415,27 @@
   window.applyLang = () => {
     document.documentElement.lang = getLang();
     document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
-    document.querySelectorAll('[data-i18n-ph]').forEach(el => { el.placeholder = t(el.dataset.i18nPh); });
+    document.querySelectorAll('[data-i18n-ph]').forEach(el => { el.placeholder = t(el.dataset.i18nPh).replace('{year}', new Date().getFullYear()); });
   };
 
   document.addEventListener('DOMContentLoaded', () => {
     applyLang();
     const lang = getLang();
-    const btn = document.createElement('button');
-    btn.textContent = lang === 'de' ? 'EN' : 'DE';
-    btn.title = lang === 'de' ? 'Switch to English' : 'Auf Deutsch wechseln';
-    btn.onclick = () => setLang(lang === 'de' ? 'en' : 'de');
-    btn.style.cssText = 'position:fixed;top:0.75rem;right:1rem;z-index:100;background:var(--surface);border:1px solid var(--border);border-radius:20px;padding:0.25rem 0.65rem;font-size:0.75rem;font-weight:600;cursor:pointer;color:var(--muted);font-family:Inter,sans-serif;transition:color 0.15s,border-color 0.15s';
-    document.body.appendChild(btn);
+    // "EN / DE" with the current language highlighted, so it reads as a switch, not a status.
+    const sw = document.createElement('div');
+    sw.setAttribute('role', 'group');
+    sw.setAttribute('aria-label', 'Language / Sprache');
+    sw.style.cssText = 'position:absolute;top:0.75rem;right:1rem;z-index:100;display:flex;gap:2px;padding:2px;background:var(--surface);border:1px solid var(--border);border-radius:20px;font-family:Inter,sans-serif';
+    for (const [code, label] of [['en', 'English'], ['de', 'Deutsch']]) {
+      const b = document.createElement('button');
+      const on = code === lang;
+      b.textContent = code.toUpperCase();
+      b.title = label;
+      b.setAttribute('aria-pressed', on);
+      b.style.cssText = `border:0;border-radius:16px;padding:0.2rem 0.55rem;font-size:0.72rem;font-weight:600;letter-spacing:0.04em;cursor:${on ? 'default' : 'pointer'};background:${on ? 'var(--gold)' : 'transparent'};color:${on ? 'var(--on-accent)' : 'var(--muted)'}`;
+      if (!on) b.onclick = () => setLang(code);
+      sw.appendChild(b);
+    }
+    document.body.appendChild(sw);
   });
 })();
