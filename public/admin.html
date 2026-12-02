@@ -50,6 +50,8 @@
     .sms-toggle { display: inline-flex; align-items: center; gap: 0.2rem; }
     .sms-toggle .caret { transition: transform 0.15s; }
     .sms-toggle[aria-expanded="true"] .caret { transform: rotate(180deg); }
+    .draw-hint { font-size: 0.8rem; color: var(--muted); text-align: center; margin-top: 0.5rem; }
+    .draw-hint.warn { color: #E8A15C; }
     .quiet-link { margin-top: 1rem; }
     .quiet-link > div { margin-bottom: 0 !important; }
     .quiet-link label { color: var(--muted); }
@@ -120,6 +122,8 @@
     render(drawData);
   }
 
+  // 'Ben, Lea und Tom' / 'Ben, Lea, and Tom'
+  const nameList = (people) => new Intl.ListFormat(getLang(), { type: 'conjunction' }).format(people.map(p => p.name));
   const lastEntry = (p) => p.smsLog?.[p.smsLog.length - 1];
   // Twilio codes that point at the SMS account setup rather than the recipient's number.
   const ACCOUNT_ERRORS = new Set(['20003', '70051', '21608', '21408']);
@@ -219,13 +223,15 @@
 
         <div class="divider" style="margin-top:1rem"></div>
         <div style="margin-top:1rem">
-          <button class="btn btn-primary" id="drawBtn" onclick="draw()"
+          <button class="btn ${pending.length ? 'btn-ghost' : 'btn-primary'}" id="drawBtn" style="width:100%" onclick="draw()"
             ${confirmed.length < minPeople ? 'disabled' : ''}>
             ${data.isTest ? t('admin_draw_test') : t('admin_draw_sms')}
           </button>
           ${confirmed.length < minPeople
-            ? `<p style="font-size:0.8rem;color:var(--muted);text-align:center;margin-top:0.5rem">${t('admin_min_people').replace('{n}', minPeople)}</p>`
-            : !data.isTest ? `<p style="font-size:0.78rem;color:var(--muted);text-align:center;margin-top:0.5rem">${t('admin_cant_undo')}</p>` : ''}
+            ? `<p class="draw-hint">${t('admin_min_people').replace('{n}', minPeople)}</p>`
+            : pending.length
+              ? `<p class="draw-hint warn">${icon('alert')} ${th(pending.length === 1 ? 'admin_pending_left_out_one' : 'admin_pending_left_out_many', { names: nameList(pending) })}${data.isTest ? '' : ` ${t('admin_cant_undo_short')}`}</p>`
+              : !data.isTest ? `<p class="draw-hint">${t('admin_cant_undo')}</p>` : ''}
           <div id="drawMsg"></div>
         </div>` : `
         <div style="margin-top:1rem;padding:1rem;background:var(--green-soft);border-radius:8px;text-align:center">
@@ -374,7 +380,11 @@
   }
 
   async function draw() {
-    if (!confirm(t('admin_draw_confirm'))) return;
+    const pending = drawData.participants.filter(p => p.status === 'pending');
+    const question = pending.length
+      ? t('admin_draw_confirm_pending').replace('{names}', nameList(pending)).replace('{n}', drawData.participants.length - pending.length)
+      : t('admin_draw_confirm');
+    if (!confirm(question)) return;
     const btn = document.getElementById('drawBtn');
     const msg = document.getElementById('drawMsg');
     btn.disabled = true;
