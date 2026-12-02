@@ -1050,6 +1050,8 @@ describe('Owner: passphrase and alerts', () => {
 
     let r = await request(app).get('/api/my-draws').set('Cookie', cookie);
     expect(r.body.draws[0].owner.failedCount).toBe(1);
+    // Invite-only: both are invited but neither has confirmed yet
+    expect(r.body.draws[0].owner).toMatchObject({ participantCount: 2, confirmedCount: 0 });
 
     const draw = await getAdminDraw(adminToken);
     const alice = draw.participants.find(p => p.name === 'Alice');

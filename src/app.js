@@ -768,6 +768,7 @@ app.get('/api/my-draws', async (req, res) => {
 
   const { rows: owned } = await db.execute({
     sql: `SELECT d.id, d.name, d.slug, d.admin_token, d.drawn_at, d.created_at, d.is_test, d.invite_mode,
+                 (SELECT COUNT(*) FROM participants p WHERE p.draw_id = d.id) AS participant_count,
                  (SELECT COUNT(*) FROM participants p WHERE p.draw_id = d.id AND p.status = 'confirmed') AS confirmed_count,
                  -- Latest SMS failed, unless it was an invitation the person has since accepted anyway.
                  (SELECT COUNT(*) FROM participants p WHERE p.draw_id = d.id AND EXISTS (
@@ -795,6 +796,7 @@ app.get('/api/my-draws', async (req, res) => {
   for (const d of owned) {
     byId.set(d.id, { ...base(d), owner: {
       adminUrl: adminUrl(d.slug),
+      participantCount: Number(d.participant_count),
       confirmedCount: Number(d.confirmed_count),
       failedCount: Number(d.failed_count),
     } });

@@ -81,7 +81,12 @@
       else if (p.status === 'pending') parts.push(t('my_draws_p_invited'));
       else parts.push(t('my_draws_p_waiting'));
     }
-    if (d.owner) parts.push(th('my_draws_count', { n: d.owner.confirmedCount }));
+    if (d.owner) {
+      // e.g. "5 Personen · 3 bestätigt", so pending invitations are visible too
+      const { participantCount: total, confirmedCount: ok } = d.owner;
+      if (!total) parts.push(t('my_draws_none'));
+      else parts.push(`${total === 1 ? t('my_draws_person') : t('my_draws_people').replace('{n}', total)} · ${ok === total ? t('my_draws_all_confirmed') : t('my_draws_count').replace('{n}', ok)}`);
+    }
     let html = parts.map(esc).join(' · ');
     if (d.owner?.failedCount) html += ` · <span class="warn">⚠️ ${th('my_draws_failed', { n: d.owner.failedCount })}</span>`;
     return html;
