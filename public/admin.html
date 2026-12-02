@@ -171,8 +171,10 @@
     const confirmed = data.participants.filter(p => p.status === 'confirmed');
     const pending = data.participants.filter(p => p.status === 'pending');
     const minPeople = data.isTest ? 2 : 3;
-    // Only useful while there is someone to wait for; once on, it stays visible so it can be switched off.
-    const showAutoDraw = isStrict && (data.autoDraw || (data.participants.length >= minPeople && pending.length > 0));
+    // Only useful while there is someone to wait for. Once on, it also shows below the minimum, so it can be switched off.
+    const showAutoDraw = isStrict && (data.autoDraw
+      ? pending.length > 0 || confirmed.length < minPeople
+      : pending.length > 0 && data.participants.length >= minPeople);
     const pendingSuffix = pending.length ? `, ${pending.length} ${t('admin_pending_count')}` : '';
 
     card.innerHTML = `
@@ -353,15 +355,14 @@
   }
 
   async function deleteParticipant(participantId, name) {
-    const question = t('admin_remove_confirm').replace('{name}', name);
-    const rest = drawData.participants.filter(p => String(p.id) !== participantId);
-    const warning = drawData.autoDraw && readyToDraw(rest) ? ` ${t('admin_remove_draws')}` : '';
-    if (!confirm(question + warning)) return;
+    if (!confirm(t('admin_remove_confirm').replace('{name}', name))) return;
     try {
       const r = await fetch(`/api/admin/${token}/participants/${participantId}`, { method: 'DELETE' });
       const data = await r.json();
       if (!r.ok) throw new Error(data.error);
-      flash('success', t('admin_removed').replace('{name}', name), true);
+      await load();
+      const ready = drawData.autoDraw && readyToDraw(drawData.participants);
+      flash('success', [t('admin_removed').replace('{name}', name), ready ? t('auto_draw_rest_confirmed') : ''].join(' ').trim());
     } catch (err) {
       flash('error', err.message);
     }

@@ -1479,13 +1479,29 @@ describe('Auto-draw', () => {
     await expectDrawnOnce(adminToken, 3);
   });
 
-  it('removing the last pending person draws for the rest', async () => {
+  it('removing the last pending person does not draw; the next new confirmation does', async () => {
     const { adminToken, people } = await setup(4);
     for (const p of people.slice(0, 3)) await accept(p);
     await expectNotDrawn(adminToken);
     const r = await request(app).delete(`/api/admin/${adminToken}/participants/${people[3].id}`);
-    expect(r.body).toEqual({ success: true, drawn: true });
-    await expectDrawnOnce(adminToken, 3);
+    expect(r.body).toEqual({ success: true });
+    await expectNotDrawn(adminToken);
+    await addViaAdmin(adminToken, 'P5', '+41791000005');
+    sendSms.mockClear();
+    const { rows } = await db.execute("SELECT invite_token FROM participants WHERE name = 'P5'");
+    await accept(rows[0]);
+    await expectDrawnOnce(adminToken, 4);
+  });
+
+  it('accepting again does not draw', async () => {
+    const { adminToken, people } = await setup(4);
+    for (const p of people.slice(0, 3)) await accept(p);
+    await request(app).delete(`/api/admin/${adminToken}/participants/${people[3].id}`);
+    const { slug } = await getAdminDraw(adminToken);
+    const login = await request(app).post(`/api/r/${slug}/session`).send({ token: people[0].token });
+    const cookie = login.headers['set-cookie'].find(c => c.startsWith('sc_owner=')).split(';')[0];
+    expect((await request(app).post(`/api/r/${slug}/accept`).set('Cookie', cookie)).status).toBe(200);
+    await expectNotDrawn(adminToken);
   });
 
   it('removing one of two pending people does not draw', async () => {

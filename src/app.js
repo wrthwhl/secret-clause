@@ -172,7 +172,7 @@ async function runDraw(draw, { auto = false } = {}) {
 }
 
 // Draws if the round is invite-only, auto-draw is on and everyone has confirmed. Returns whether it drew.
-// Never throws: confirming or removing a person must succeed even if the draw doesn't.
+// Called only after someone newly confirms. Never throws: confirming must succeed even if the draw doesn't.
 async function maybeAutoDraw(drawId) {
   try {
     const { rows } = await db.execute({
@@ -343,9 +343,8 @@ app.delete('/api/admin/:token/participants/:id', async (req, res) => {
     { sql: 'DELETE FROM sms_log WHERE participant_id IN (SELECT id FROM participants WHERE id = ? AND draw_id = ?)', args: [req.params.id, draw.id] },
     { sql: 'DELETE FROM participants WHERE id = ? AND draw_id = ?', args: [req.params.id, draw.id] },
   ], 'write');
-  // The last pending person may just have been removed.
-  const drawn = await maybeAutoDraw(draw.id);
-  res.json({ success: true, drawn });
+  // Never auto-draws, even if this was the last pending person: only a new confirmation does.
+  res.json({ success: true });
 });
 
 app.post('/api/admin/:token/participants/:id/notify', async (req, res) => {
@@ -533,11 +532,11 @@ app.post('/api/invite/:inviteToken/accept', async (req, res) => {
   if (!rows.length) return res.status(404).json({ error: 'Invalid invitation link.' });
   const p = rows[0];
   if (p.drawn_at) return res.status(410).json({ error: 'This draw has already happened.' });
-  await db.execute({
-    sql: "UPDATE participants SET status = 'confirmed', invite_token = NULL WHERE id = ?",
+  const { rowsAffected } = await db.execute({
+    sql: "UPDATE participants SET status = 'confirmed', invite_token = NULL WHERE id = ? AND status = 'pending'",
     args: [p.id],
   });
-  await maybeAutoDraw(p.draw_id);
+  if (rowsAffected) await maybeAutoDraw(p.draw_id);
   res.json({ success: true, token: p.token });
 });
 
@@ -799,11 +798,11 @@ app.post('/api/r/:slug/accept', async (req, res) => {
   if (a.status !== 200) return res.status(a.status).json({ error: 'No access.' });
   if (!a.participant) return res.status(403).json({ error: 'No access.' });
   if (a.draw.drawn_at) return res.status(410).json({ error: 'This draw has already happened.' });
-  await db.execute({
-    sql: "UPDATE participants SET status = 'confirmed', invite_token = NULL WHERE id = ?",
+  const { rowsAffected } = await db.execute({
+    sql: "UPDATE participants SET status = 'confirmed', invite_token = NULL WHERE id = ? AND status = 'pending'",
     args: [a.participant.id],
   });
-  await maybeAutoDraw(a.draw.id);
+  if (rowsAffected) await maybeAutoDraw(a.draw.id);
   res.json({ success: true });
 });
 
