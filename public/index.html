@@ -28,14 +28,15 @@
       padding: 0.75rem 1rem 0;
     }
     .hero-icon { width: 112px; height: 112px; }
+    .hero { --glow-top: 68px; }
     .hero h1 { font-size: clamp(1.6rem, 5.5vw, 2rem); }
-    .hero p { color: var(--muted); font-size: 0.9rem; margin-top: 0.35rem; }
+    .hero p { color: var(--fg); opacity: 0.85; font-size: 0.9rem; margin-top: 0.35rem; }
 
     .form-stack { display: flex; flex-direction: column; gap: 1.1rem; }
 
     .field { display: flex; flex-direction: column; gap: 0.3rem; }
     .field > label {
-      font-size: 0.78rem; font-weight: 600; color: var(--muted);
+      font-size: 0.78rem; font-weight: 600; color: var(--gold);
       text-transform: uppercase; letter-spacing: 0.05em;
       margin-bottom: 0;
     }
@@ -47,16 +48,17 @@
       display: flex; flex-direction: column; align-items: flex-start; gap: 0.25rem;
       padding: 0.85rem 0.8rem;
       border-radius: 10px;
-      border: 1.5px solid var(--border);
+      border: 1.5px solid var(--input-border);
       background: var(--field);
       cursor: pointer;
       transition: border-color 0.15s, background 0.15s;
       user-select: none;
     }
     /* These are <label>s for click targets, but shouldn't inherit the uppercase form-label style. */
-    .mode-card, .test-toggle { text-transform: none; letter-spacing: normal; margin-bottom: 0; font-weight: 400; }
+    .mode-card, .test-toggle { text-transform: none; letter-spacing: normal; margin-bottom: 0; font-weight: 400; color: var(--fg); }
     .mode-card input[type="radio"] { position: absolute; opacity: 0; pointer-events: none; }
-    .mode-card:has(input:checked) { border-color: var(--green); background: var(--green-soft); }
+    /* Selected: gold border, icon and dot; the text stays crisp off-white */
+    .mode-card:has(input:checked) { border-color: var(--gold); background: var(--surface); }
     /* Outline icons (Lucide shapes), muted until their card is picked */
     .mode-icon { width: 22px; height: 22px; fill: none; stroke: var(--muted); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; transition: stroke 0.15s; }
     .mode-card:has(input:checked) .mode-icon { stroke: var(--gold); }
@@ -71,7 +73,7 @@
     .mode-card:has(input:focus-visible) { outline: 2px solid var(--gold); outline-offset: 2px; }
     .mode-title { font-size: 0.875rem; font-weight: 600; }
     .mode-desc { font-size: 0.73rem; color: var(--muted); line-height: 1.4; }
-    .mode-card:has(input:checked) .mode-desc { color: var(--green); opacity: 0.8; }
+    .mode-card:has(input:checked) .mode-desc { color: var(--fg); opacity: 0.85; }
 
     /* Looks like the plain inputs, with an outline key icon in front */
     .input-icon-wrap {
@@ -93,12 +95,12 @@
     .test-toggle {
       display: flex; align-items: center; gap: 0.6rem;
       padding: 0.6rem 0.75rem; border-radius: 8px;
-      border: 1px dashed var(--border); cursor: pointer;
+      border: 1px solid var(--input-border); background: var(--field); cursor: pointer;
       user-select: none; transition: background 0.15s, border-color 0.15s;
     }
     .test-toggle:has(input:checked) { background: var(--gold-soft); border-color: var(--gold); }
     .test-toggle input { accent-color: var(--gold); flex-shrink: 0; }
-    .test-label { font-size: 0.8rem; color: var(--muted); }
+    .test-label { font-size: 0.8rem; color: var(--fg); opacity: 0.85; }
     .test-toggle:has(input:checked) .test-label { color: var(--gold); }
 
     .check-link {
