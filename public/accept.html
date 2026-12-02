@@ -51,7 +51,7 @@
     if (data.alreadyAccepted) {
       card.innerHTML = `
         <div style="text-align:center;padding:1rem 0">
-          <div style="font-size:2rem;margin-bottom:0.75rem">✓</div>
+          <div class="big-icon" style="display:flex;justify-content:center">${iconRing('check')}</div>
           <p style="font-family:'Playfair Display',serif;font-size:1.2rem;color:var(--green)">${t('accept_already_in')}</p>
           <p style="color:var(--muted);font-size:0.875rem;margin-top:0.5rem">${esc(data.drawName)}</p>
           <p style="margin-top:1.5rem"><a href="${roundLink}" style="font-size:0.875rem;color:var(--muted)">${t('accept_check')}</a></p>
@@ -61,7 +61,7 @@
 
     card.innerHTML = `
       <div style="text-align:center;padding:0.5rem 0 1rem">
-        <div style="font-size:2rem;margin-bottom:0.75rem">🎄</div>
+        <div class="big-icon" style="display:flex;justify-content:center">${iconRing('tree')}</div>
         <p style="font-family:'Playfair Display',serif;font-size:1.2rem">${th('accept_invited_by', {owner: data.ownerName})}</p>
         <p style="font-family:'Playfair Display',serif;font-size:1.5rem;color:var(--green);margin-top:0.3rem">${esc(data.drawName)}</p>
         <p style="color:var(--muted);font-size:0.875rem;margin-top:0.75rem">${th('accept_desc', {name: data.name})}</p>
@@ -84,7 +84,7 @@
 
       document.getElementById('mainCard').innerHTML = `
         <div style="text-align:center;padding:1rem 0">
-          <div style="font-size:2.5rem;margin-bottom:0.75rem">🎁</div>
+          <div class="big-icon" style="display:flex;justify-content:center">${iconRing('gift')}</div>
           <p style="font-family:'Playfair Display',serif;font-size:1.3rem;color:var(--green)">${t('accept_success')}</p>
           <p style="color:var(--muted);font-size:0.875rem;margin-top:0.5rem">${t('accept_sms')}</p>
           <p style="margin-top:1.5rem"><a href="${roundLink}" style="font-size:0.875rem;color:var(--muted)">${t('accept_check_later')}</a></p>

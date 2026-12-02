@@ -56,9 +56,9 @@
 
     card.innerHTML = `
       <div class="reveal-card">
-        <p class="reveal-label">${esc(data.drawName)}</p>
+        <p class="reveal-label" style="color:var(--gold)">${esc(data.drawName)}</p>
         <p class="reveal-label" style="margin-top:0.75rem">${th('view_giving_to', {name: data.giverName})}</p>
-        <div class="reveal-icon" style="margin-top:1rem">🎁</div>
+        <div class="reveal-icon" style="margin-top:1rem">${iconRing('gift')}</div>
         <div class="reveal-name">${esc(data.receiverName)}</div>
         <p class="reveal-label" style="margin-top:0.5rem">${t('view_keep_secret')}</p>
       </div>

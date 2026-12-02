@@ -177,6 +177,7 @@ input::placeholder { color: var(--muted); opacity: 0.55; }
 }
 .badge-green { background: var(--ok-soft); color: var(--ok); }
 .badge-gold  { background: var(--gold-soft);  color: var(--gold); }
+.badge-red   { background: var(--red-soft);   color: var(--red); }
 
 .spinner {
   display: inline-block; width: 16px; height: 16px;
@@ -196,7 +197,7 @@ input::placeholder { color: var(--muted); opacity: 0.55; }
   margin: 1rem 0 0.5rem;
 }
 .reveal-label { color: var(--muted); font-size: 0.875rem; }
-.reveal-icon { font-size: 3rem; }
+.reveal-icon { display: flex; justify-content: center; }
 
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
@@ -205,3 +206,6 @@ input::placeholder { color: var(--muted); opacity: 0.55; }
 .text-btn:hover { color: var(--fg); }
 .text-btn:disabled { opacity: 0.5; cursor: default; text-decoration: none; }
 .row-links { display: flex; justify-content: space-between; margin-top: 0.75rem; }
+
+/* Inline outline icon, takes the surrounding text colour */
+.ico { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -0.14em; flex-shrink: 0; }

@@ -47,7 +47,7 @@
       document.getElementById('mainCard').innerHTML = `
         <div style="text-align:center;padding:0.5rem 0 1rem">
           ${lockIcon}
-          <p style="font-family:'Playfair Display',serif;font-size:1.1rem">${esc(data.name)}</p>
+          <p style="font-family:'Playfair Display',serif;font-size:1.1rem;color:var(--gold)">${esc(data.name)}</p>
           <p style="color:var(--muted);font-size:0.875rem;margin-top:0.5rem">${th('join_strict', {owner: data.owner_name})}</p>
         </div>
         <div class="divider"></div>
@@ -115,7 +115,7 @@
 
       document.getElementById('mainCard').innerHTML = `
         <div style="text-align:center;padding:1rem 0">
-          <div style="font-size:2.5rem;margin-bottom:0.75rem">🎁</div>
+          <div class="big-icon" style="display:flex;justify-content:center">${iconRing('gift')}</div>
           <p style="font-family:'Playfair Display',serif;font-size:1.3rem;color:var(--green)">${th('join_success', {name})}</p>
           <p style="color:var(--muted);font-size:0.875rem;margin-top:0.5rem">${th('join_sms_notice', {phone})}</p>
           <p style="margin-top:1.5rem"><a href="/draws/${encodeURIComponent(slug)}" style="font-size:0.875rem;color:var(--muted)">${t('join_check_later')}</a></p>

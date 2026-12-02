@@ -51,7 +51,7 @@
     function codeStep() {
       el.innerHTML = `
         <div class="card-title" style="margin-bottom:0.5rem">${t('check_code_title')}</div>
-        <p style="font-size:0.85rem;color:var(--muted);margin-bottom:1rem">${th('my_draws_code_sent', { phone })}</p>
+        <p style="font-size:0.85rem;color:var(--muted);margin-bottom:1rem">${th('my_draws_code_sent', { phone: formatPhone(phone) })}</p>
         <label for="loginCode">${t('check_code_label')}</label>
         <input type="text" id="loginCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6">
         <button class="btn btn-primary" id="loginVerify">${t('my_draws_verify')}</button>

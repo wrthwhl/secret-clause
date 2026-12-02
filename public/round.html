@@ -27,7 +27,7 @@
   <style>
     .members-row { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.4rem; }
     .center { text-align: center; padding: 0.75rem 0; }
-    .big-icon { font-size: 2.2rem; margin-bottom: 0.6rem; }
+    .big-icon { display: flex; justify-content: center; }
     .round-name { font-family: 'Playfair Display', serif; font-size: 1.4rem; color: var(--green); }
     .muted { color: var(--muted); font-size: 0.875rem; margin-top: 0.5rem; }
     .footer-links { display: flex; justify-content: center; gap: 1rem; flex-wrap: wrap; margin-top: 0.75rem; font-size: 0.82rem; }
@@ -89,9 +89,9 @@
     const { receiverName, members } = data.assignment;
     card.innerHTML = `
       <div class="reveal-card">
-        <p class="reveal-label">${esc(data.name)}</p>
+        <p class="reveal-label" style="color:var(--gold)">${esc(data.name)}</p>
         <p class="reveal-label" style="margin-top:0.75rem">${th('view_giving_to', { name: me })}</p>
-        <div class="reveal-icon" style="margin-top:1rem">🎁</div>
+        <div class="reveal-icon" style="margin-top:1rem">${iconRing('gift')}</div>
         <div class="reveal-name">${esc(receiverName)}</div>
         <p class="reveal-label" style="margin-top:0.5rem">${t('view_keep_secret')}</p>
       </div>
@@ -109,7 +109,7 @@
   function renderInvitation(data) {
     card.innerHTML = `
       <div class="center">
-        <div class="big-icon">🎄</div>
+        <div class="big-icon">${iconRing('tree')}</div>
         <p style="font-family:'Playfair Display',serif;font-size:1.15rem">${th('accept_invited_by', { owner: data.ownerName })}</p>
         <p class="round-name" style="margin-top:0.3rem">${esc(data.name)}</p>
         <p class="muted">${th('accept_desc', { name: data.participant.name })}</p>
@@ -148,7 +148,7 @@
     if (r.status === 401) return renderSignIn(data.name, notice);
     if (r.status === 403) {
       card.innerHTML = `
-        <div class="center"><div class="big-icon">🙈</div>
+        <div class="center"><div class="big-icon">${iconRing('eyeOff')}</div>
           ${data.name ? `<p class="round-name">${esc(data.name)}</p>` : ''}
           <p class="muted">${t('round_no_access')}</p></div>
         <button class="btn btn-ghost" id="otherNumber">${t('round_other_number')}</button>`;
@@ -161,14 +161,14 @@
       return;
     }
 
-    document.title = `${data.name} — Secret Clause`;
+    document.title = `${data.name} · Secret Clause`;
     footer(data);
     const p = data.participant;
     if (!p) return location.replace(data.adminUrl); // organiser who doesn't take part
     if (data.assignment) return renderAssignment(data);
     if (p.status === 'pending' && !data.drawnAt) return renderInvitation(data);
-    if (p.status === 'pending') return renderStatus('⏰', t('my_draws_p_missed'), '', data.name);
-    return renderStatus('🎁', t('accept_success'), t('accept_sms'), data.name);
+    if (p.status === 'pending') return renderStatus(iconRing('clock'), t('my_draws_p_missed'), '', data.name);
+    return renderStatus(iconRing('gift'), t('accept_success'), t('accept_sms'), data.name);
   }
 
   exchangeLinkToken().then(load);

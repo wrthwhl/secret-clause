@@ -57,14 +57,14 @@
       admin_name_phone_req: "Please enter a name and number.",
       admin_invite_sent: 'Invite sent to {name}.',
       admin_added: '{name} added.',
-      admin_draw_test: '🎁 Draw (test — no SMS sent)',
-      admin_draw_sms: '🎁 Draw & send SMS',
+      admin_draw_test: 'Draw (test, no SMS)',
+      admin_draw_sms: 'Draw & send SMS',
       admin_min_people: "At least {n} confirmed people needed",
       admin_cant_undo: "This can't be undone. Everyone gets an SMS.",
-      admin_done_test: '🎉 Draw complete! (test — no SMS sent)',
-      admin_done_sms: '🎉 Draw complete! Everyone has been notified by SMS.',
+      admin_done_test: 'Names drawn. Test round, no SMS sent.',
+      admin_done_sms: 'Names drawn. Everyone has been notified by SMS.',
       admin_private: "Assignments are secret – even from you.",
-      admin_test_banner: '🧪 Test draw — duplicate phones allowed, SMS logged to console',
+      admin_test_banner: 'Test round – duplicate numbers allowed, SMS only in the server log',
       admin_test_assignments: 'Test assignments:',
       admin_drawing: 'Drawing…',
       admin_badge_invite: 'Invite only',
@@ -75,6 +75,10 @@
       admin_sms_history_n: 'SMS history: {n}',
       admin_remove_label: 'Remove {name}',
       admin_back_my_draws: '← My draws',
+      admin_all_my_draws: 'All my draws →',
+      admin_sms_show: 'SMS history ({n})',
+      admin_sms_hide: 'Hide SMS history',
+      admin_sms_failed_badge: 'SMS failed',
       admin_alert_title: "These SMS couldn't be delivered:",
       admin_alert_hint: "Check the number. If it's wrong, remove the person and add them again.",
       admin_alert_hint_drawn: 'Try again in a moment. If it keeps failing, the number is probably wrong.',
@@ -155,7 +159,7 @@
       join_whos_in: "Who's in so far ({n})",
       join_your_name: 'Your name',
       join_name_ph: 'e.g. Anna',
-      join_phone: 'Phone number (with country code)',
+      join_phone: 'Phone number',
       join_phone_ph: 'e.g. +41 79 123 45 67',
       join_btn: 'Join draw',
       join_fill_both: 'Please fill in both fields.',
@@ -183,7 +187,7 @@
 
       // view
       view_giving_to: "Hey {name}, you're giving to…",
-      view_keep_secret: 'Keep it secret! 🤫',
+      view_keep_secret: 'Keep it secret!',
       view_everyone: 'Everyone in this draw',
       view_new_link: 'All my draws →',
 
@@ -192,7 +196,7 @@
       accept_check: "Who am I giving to? →",
       accept_invited_by: '{owner} invited you to join',
       accept_desc: "Hi {name}! Just confirm you're in.",
-      accept_btn: '🎁 Accept invitation',
+      accept_btn: 'Accept invitation',
       accept_joining: 'Joining…',
       accept_success: "You're in!",
       accept_sms: "After the draw, we'll text you who you're giving to.",
@@ -256,14 +260,14 @@
       admin_name_phone_req: "Bitte Name und Nummer eingeben.",
       admin_invite_sent: 'Einladung an {name} gesendet.',
       admin_added: '{name} hinzugefügt.',
-      admin_draw_test: '🎁 Auslosen (Test — keine SMS)',
-      admin_draw_sms: '🎁 Auslosen & SMS senden',
+      admin_draw_test: 'Auslosen (Test, keine SMS)',
+      admin_draw_sms: 'Auslosen & SMS senden',
       admin_min_people: "Mindestens {n} bestätigte Personen nötig",
       admin_cant_undo: "Lässt sich nicht rückgängig machen. Alle bekommen eine SMS.",
-      admin_done_test: '🎉 Ausgelost! (Test — keine SMS gesendet)',
-      admin_done_sms: '🎉 Ausgelost! Alle wurden per SMS benachrichtigt.',
+      admin_done_test: 'Ausgelost. Testrunde, keine SMS gesendet.',
+      admin_done_sms: 'Ausgelost. Alle wurden per SMS benachrichtigt.',
       admin_private: "Die Zuteilungen sind geheim – auch für dich.",
-      admin_test_banner: "🧪 Testrunde – gleiche Nummern erlaubt, SMS nur im Server-Log",
+      admin_test_banner: "Testrunde – gleiche Nummern erlaubt, SMS nur im Server-Log",
       admin_test_assignments: 'Testzuteilungen:',
       admin_drawing: 'Wird ausgelost…',
       admin_badge_invite: 'Nur Einladung',
@@ -274,6 +278,10 @@
       admin_sms_history_n: 'SMS-Verlauf: {n}',
       admin_remove_label: '{name} entfernen',
       admin_back_my_draws: '← Meine Wichtelrunden',
+      admin_all_my_draws: 'Alle meine Wichtelrunden →',
+      admin_sms_show: 'SMS-Verlauf ({n})',
+      admin_sms_hide: 'SMS-Verlauf ausblenden',
+      admin_sms_failed_badge: 'SMS fehlgeschlagen',
       admin_alert_title: 'Diese SMS konnten nicht zugestellt werden:',
       admin_alert_hint: 'Prüfe die Nummer. Ist sie falsch, entferne die Person und füge sie neu hinzu.',
       admin_alert_hint_drawn: 'Versuche es gleich nochmals. Schlägt es wieder fehl, ist die Nummer wahrscheinlich falsch.',
@@ -354,7 +362,7 @@
       join_whos_in: 'Bereits dabei ({n})',
       join_your_name: 'Dein Name',
       join_name_ph: 'z.B. Anna',
-      join_phone: 'Telefonnummer (mit Ländervorwahl)',
+      join_phone: 'Telefonnummer',
       join_phone_ph: 'z.B. +41 79 123 45 67',
       join_btn: 'Mitmachen',
       join_fill_both: 'Bitte beide Felder ausfüllen.',
@@ -382,7 +390,7 @@
 
       // view
       view_giving_to: "Hey {name}, du beschenkst…",
-      view_keep_secret: 'Pst, Geheimnis! 🤫',
+      view_keep_secret: 'Pst, Geheimnis!',
       view_everyone: 'Alle in dieser Wichtelrunde',
       view_new_link: 'Alle meine Wichtelrunden →',
 
@@ -391,7 +399,7 @@
       accept_check: "Wen beschenke ich? →",
       accept_invited_by: '{owner} hat dich zum Wichteln eingeladen',
       accept_desc: "Hallo {name}! Bestätige kurz, dass du dabei bist.",
-      accept_btn: '🎁 Einladung annehmen',
+      accept_btn: 'Einladung annehmen',
       accept_joining: "Einen Moment…",
       accept_success: 'Du bist dabei!',
       accept_sms: "Nach der Auslosung erfährst du per SMS, wen du beschenkst.",
@@ -412,8 +420,37 @@
     return T[lang]?.[key] ?? T.en[key] ?? key;
   };
 
-  // Gold outline padlock in a faint ring, matching the line icons on the forms (Lucide "lock" shape)
-  window.lockIcon = '<span class="icon-ring" aria-hidden="true"><svg viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>';
+  // Gold outline icons (Lucide shapes). icon() is inline and takes the text colour; iconRing() sits in the faint gold ring.
+  const ICONS = {
+    lock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+    gift: '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/>',
+    tree: '<path d="m17 14 3 3.3a1 1 0 0 1-.7 1.7H4.7a1 1 0 0 1-.7-1.7L7 14h-.3a1 1 0 0 1-.7-1.7L9 9h-.2A1 1 0 0 1 8 7.3L12 3l4 4.3a1 1 0 0 1-.8 1.7H15l3 3.3a1 1 0 0 1-.7 1.7H17Z"/><path d="M12 22v-3"/>',
+    clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+    alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+    eyeOff: '<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/>',
+    check: '<path d="M20 6 9 17l-5-5"/>',
+    checkCircle: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+    flask: '<path d="M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2"/><path d="M6.453 15h11.094"/><path d="M8.5 2h7"/>',
+    mail: '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
+    resend: '<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>',
+    userCheck: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="m16 11 2 2 4-4"/>',
+    plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+    eye: '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>',
+    message: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+    x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  };
+  window.icon = (name, cls = '') => `<svg class="ico${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
+  window.iconRing = (name) => `<span class="icon-ring" aria-hidden="true"><svg viewBox="0 0 24 24">${ICONS[name]}</svg></span>`;
+  window.lockIcon = iconRing('lock');
+
+  // +41790000000 → +41 79 000 00 00 (Swiss layout; other countries get light grouping)
+  window.formatPhone = (p) => {
+    const s = String(p || '').replace(/\s+/g, '');
+    let m = s.match(/^\+41(\d{2})(\d{3})(\d{2})(\d{2})$/);
+    if (m) return `+41 ${m[1]} ${m[2]} ${m[3]} ${m[4]}`;
+    m = s.match(/^\+(\d{2})(\d+)$/);
+    return m ? `+${m[1]} ${m[2].replace(/(\d{3})(?=\d{3})/g, '$1 ')}` : s;
+  };
 
   // esc shared across all pages
   window.esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');

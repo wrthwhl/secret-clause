@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>My draws — Secret Clause</title>
+  <title>My draws · Secret Clause</title>
   <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
   <link rel="icon" href="/favicon-16.png" sizes="16x16" type="image/png">
   <link rel="manifest" href="/site.webmanifest">
@@ -27,9 +27,9 @@
     .meta-row { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.25rem; }
     .draw-item { padding: 0.75rem 0.85rem; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 0.5rem; }
     .draw-item .head { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
-    .draw-item .title { font-weight: 500; flex: 1; min-width: 8rem; }
+    .draw-item .title { font-weight: 500; flex: 1; min-width: 8rem; color: var(--gold); }
     .draw-item .meta { font-size: 0.75rem; color: var(--muted); margin-top: 0.2rem; }
-    .draw-item .warn { color: var(--red); }
+    .draw-item .warn { color: #E8A15C; white-space: nowrap; }
     .draw-item .actions { display: flex; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.55rem; }
     .draw-item .actions .btn { width: auto; font-size: 0.78rem; padding: 0.35rem 0.75rem; text-decoration: none; }
   </style>
@@ -40,12 +40,13 @@
   <div class="card" id="mainCard">
     <div style="text-align:center;color:var(--muted);padding:1rem 0"><span class="spinner"></span> <span data-i18n="loading"></span></div>
   </div>
+  <p class="page-link"><a href="/" data-i18n="my_draws_back_home"></a></p>
 </div>
 
 <script src="/i18n.js"></script>
 <script src="/login.js"></script>
 <script>
-  document.title = `${t('my_draws_title')} — Secret Clause`;
+  document.title = `${t('my_draws_title')} · Secret Clause`;
   const card = document.getElementById('mainCard');
   // Old /my-draws?draw=<id> links meant "this round": rounds now have their own address.
   const legacySlug = new URLSearchParams(location.search).get('draw');
@@ -64,7 +65,6 @@
       return renderLogin(card, {
         title: `<div class="card-title" style="margin-bottom:0.5rem">${t('my_draws_title')}</div>`,
         intro: t('my_draws_login_desc'),
-        footer: `<div class="row-links"><a href="/" class="text-btn">${t('my_draws_back_home')}</a></div>`,
         onDone: load,
       });
     }
@@ -76,7 +76,8 @@
     const parts = [];
     if (d.owner) parts.push(t(p ? 'my_draws_role_both' : 'my_draws_role_owner'));
     if (p) {
-      if (p.viewUrl) parts.push(t('my_draws_p_drawn'));
+      // Drawn: the badge and the button already say it
+      if (p.viewUrl) {}
       else if (p.status === 'pending' && d.drawnAt) parts.push(t('my_draws_p_missed'));
       else if (p.status === 'pending') parts.push(t('my_draws_p_invited'));
       else parts.push(t('my_draws_p_waiting'));
@@ -88,7 +89,7 @@
       else parts.push(`${total === 1 ? t('my_draws_person') : t('my_draws_people').replace('{n}', total)} · ${ok === total ? t('my_draws_all_confirmed') : t('my_draws_count').replace('{n}', ok)}`);
     }
     let html = parts.map(esc).join(' · ');
-    if (d.owner?.failedCount) html += ` · <span class="warn">⚠️ ${th('my_draws_failed', { n: d.owner.failedCount })}</span>`;
+    if (d.owner?.failedCount) html += ` · <span class="warn">${icon('alert')} ${th('my_draws_failed', { n: d.owner.failedCount })}</span>`;
     return html;
   }
 
@@ -117,7 +118,7 @@
         <span style="font-family:'Playfair Display',serif;font-size:1.2rem;flex:1">${t('my_draws_title')}</span>
         <button class="btn btn-ghost" style="font-size:0.75rem;padding:0.25rem 0.6rem" id="logoutBtn">${t('my_draws_logout')}</button>
       </div>
-      <p style="font-size:0.8rem;color:var(--muted);margin-bottom:1rem">${th('my_draws_logged_in_as', { phone: data.phone })}</p>
+      <p style="font-size:0.8rem;color:var(--muted);margin-bottom:1rem">${th('my_draws_logged_in_as', { phone: formatPhone(data.phone) })}</p>
       ${data.draws.length === 0
         ? `<p style="text-align:center;color:var(--muted);font-size:0.875rem;padding:0.5rem 0 0.75rem">${t('my_draws_empty')}</p>`
         : data.draws.map(renderItem).join('')}

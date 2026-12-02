@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Admin — Secret Clause</title>
+  <title>Admin · Secret Clause</title>
   <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
   <link rel="icon" href="/favicon-16.png" sizes="16x16" type="image/png">
   <link rel="manifest" href="/site.webmanifest">
@@ -44,17 +44,26 @@
     .sms-entry { flex-wrap: wrap; }
     .sms-entry .reason { padding-left: 1.4rem; }
 
-    /* Min 32px hit area while staying visually quiet */
-    .sms-toggle { display: inline-flex; align-items: center; gap: 0.2rem; min-height: 32px; min-width: 32px; justify-content: center; background: none; border: 1px solid transparent; border-radius: 6px; cursor: pointer; color: var(--muted); font: inherit; font-size: 0.72rem; padding: 0 0.35rem; transition: border-color 0.15s, color 0.15s; }
-    .sms-toggle:hover, .sms-toggle[aria-expanded="true"] { border-color: var(--border); color: var(--fg); }
-    .sms-toggle.failed { color: var(--red); }
+    /* Quiet text toggle under the phone number; min 32px hit area */
+    .sms-toggle { background: none; border: 0; padding: 0.35rem 0; margin: -0.35rem 0; cursor: pointer; color: var(--muted); font: inherit; font-size: 0.75rem; text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 2px; }
+    .sms-toggle:hover, .sms-toggle[aria-expanded="true"] { color: var(--fg); }
+    .quiet-link { margin-top: 1rem; }
+    .quiet-link > div { margin-bottom: 0 !important; }
+    .quiet-link label { color: var(--muted); }
     .sms-history { margin: -0.15rem 0 0.4rem 2.6rem; padding: 0.35rem 0.6rem; border-left: 2px solid var(--border); font-size: 0.75rem; color: var(--muted); }
     .sms-entry { display: flex; gap: 0.4rem; align-items: baseline; padding: 0.1rem 0; }
     .sms-entry.failed { color: var(--red); }
     .sms-entry time { margin-left: auto; font-variant-numeric: tabular-nums; opacity: 0.8; white-space: nowrap; }
-    /* Pending rows carry badge + resend + phone + history + remove; let them wrap instead of clipping on phones. */
-    .person-item { flex-wrap: wrap; row-gap: 0.35rem; }
-    .person-name { min-width: 4rem; }
+    /* Name and number stacked on the left, status and actions on the right; actions drop below on narrow phones */
+    .person-item { flex-wrap: wrap; row-gap: 0.4rem; }
+    .person-main { flex: 1 1 9rem; min-width: 0; display: flex; flex-direction: column; gap: 0.1rem; }
+    .person-main .person-name { flex: none; }
+    .person-sub { display: flex; align-items: baseline; gap: 0.6rem; flex-wrap: wrap; }
+    .person-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 0.4rem; flex-basis: 100%; }
+    .person-actions .badge { white-space: nowrap; gap: 0.3rem; }
+    .btn-small { width: auto; font-size: 0.75rem; padding: 0.3rem 0.6rem; white-space: nowrap; }
+    .icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 8px; background: none; border: 1px solid transparent; color: var(--muted); cursor: pointer; font-size: 1rem; }
+    .icon-btn:hover { color: var(--red); border-color: var(--border); }
   </style>
 </head>
 <body>
@@ -64,6 +73,7 @@
   <div class="card" id="mainCard">
     <div style="text-align:center;color:var(--muted);padding:1rem 0"><span class="spinner"></span> <span data-i18n="loading"></span></div>
   </div>
+  <p class="page-link" id="belowLink" hidden><a href="/draws" data-i18n="admin_all_my_draws"></a></p>
 </div>
 
 <script src="/i18n.js"></script>
@@ -81,6 +91,7 @@
   function renderNoAdminAccess(status) {
     const card = document.getElementById('mainCard');
     if (status === 401) {
+      document.getElementById('belowLink').hidden = false;
       return renderLogin(card, {
         title: `<div style="text-align:center;padding-bottom:0.5rem">${lockIcon}<p>${t('admin_login_title')}</p></div>`,
         intro: t('admin_login_desc'),
@@ -101,6 +112,7 @@
     }
     const r = await fetch(`/api/admin/${token}`);
     if (!r.ok) { document.getElementById('mainCard').innerHTML = `<p style="color:var(--red)">${t('draw_not_found')}</p>`; return; }
+    document.getElementById('belowLink').hidden = true;
     drawData = await r.json();
     render(drawData);
   }
@@ -132,8 +144,8 @@
     };
     return `
       <div class="sms-alert" role="alert">
-        <strong>⚠️ ${t('admin_alert_title')}</strong>
-        <ul>${failed.map(p => `<li><span>${esc(p.name)} · ${esc(p.phone)}</span>${action(p)}${lastEntry(p).error ? `<span class="reason">${esc(smsErrorText(lastEntry(p).error))}</span>` : ''}</li>`).join('')}</ul>
+        <strong>${icon('alert')} ${t('admin_alert_title')}</strong>
+        <ul>${failed.map(p => `<li><span>${esc(p.name)} · ${esc(formatPhone(p.phone))}</span>${action(p)}${lastEntry(p).error ? `<span class="reason">${esc(smsErrorText(lastEntry(p).error))}</span>` : ''}</li>`).join('')}</ul>
         <div class="hint">${failed.some(p => ACCOUNT_ERRORS.has(lastEntry(p).error?.match(/^(\d+):/)?.[1]))
           ? t('admin_alert_hint_account')
           : drawn ? t('admin_alert_hint_drawn') : t('admin_alert_hint')}</div>
@@ -152,19 +164,16 @@
 
     card.innerHTML = `
       <div class="meta-row">
-        <span style="font-family:'Playfair Display',serif;font-size:1.2rem;flex:1">${esc(data.name)}</span>
+        <span style="font-family:'Playfair Display',serif;font-size:1.2rem;flex:1;color:var(--gold)">${esc(data.name)}</span>
         ${data.isTest ? `<span class="badge badge-gold">${t('badge_test')}</span>` : ''}
         ${isStrict ? `<span class="badge badge-gold">${t('admin_badge_invite')}</span>` : ''}
         <span class="badge ${drawn ? 'badge-green' : 'badge-gold'}">${drawn ? t('admin_badge_drawn') : t('admin_badge_open')}</span>
       </div>
 
-      ${data.isTest ? `<div class="test-banner">${t('admin_test_banner')}</div>` : ''}
+      ${data.isTest ? `<div class="test-banner">${icon('flask')} ${t('admin_test_banner')}</div>` : ''}
       ${renderAlert(data, drawn)}
 
-      ${!isStrict && !drawn ? linkBox('inviteUrl', t('admin_invite_link_label'), data.inviteUrl) : ''}
-      ${linkBox('roundUrl', t('admin_round_link_label'), `${location.origin}/draws/${data.slug}`, t('admin_round_link_hint'))}
-
-      <div class="divider"></div>
+      ${!isStrict && !drawn ? linkBox('inviteUrl', t('admin_invite_link_label'), data.inviteUrl) + '<div class="divider"></div>' : ''}
 
       <div style="margin:1rem 0 0.5rem;display:flex;align-items:center;justify-content:space-between">
         <span style="font-size:0.9rem;font-weight:500">
@@ -179,11 +188,18 @@
           : data.participants.map(p => `
               <div class="person-item">
                 <div class="avatar">${esc(p.name[0].toUpperCase())}</div>
-                <span class="person-name">${esc(p.name)}</span>
-                ${p.status === 'pending' ? `<span class="pending-label">${t('admin_pending_badge')}</span><button class="btn btn-ghost" style="font-size:0.72rem;padding:0.1rem 0.5rem;margin-left:0.25rem" data-resend-id="${p.id}" data-resend-name="${esc(p.name)}">${t('admin_resend_btn')}</button>` : ''}
-                <span class="person-phone">${esc(p.phone)}</span>
-                ${p.smsLog?.length ? `<button class="sms-toggle${hasFailedSms(p) ? ' failed' : ''}" data-sms-id="${p.id}" aria-controls="sms-${p.id}" aria-expanded="false" title="${t('admin_sms_history')}" aria-label="${th('admin_sms_history_n', { n: p.smsLog.length })}">${hasFailedSms(p) ? '⚠️' : '✉'} ${p.smsLog.length}</button>` : ''}
-                ${!drawn ? `<button class="btn btn-ghost" style="font-size:0.72rem;padding:0.1rem 0.5rem;color:var(--red);margin-left:auto" data-delete-id="${p.id}" data-delete-name="${esc(p.name)}" aria-label="${th('admin_remove_label', { name: p.name })}">✕</button>` : ''}
+                <div class="person-main">
+                  <span class="person-name">${esc(p.name)}</span>
+                  <span class="person-sub">
+                    <span class="person-phone">${esc(formatPhone(p.phone))}</span>
+                    ${p.smsLog?.length ? `<button class="sms-toggle" data-sms-id="${p.id}" aria-controls="sms-${p.id}" aria-expanded="false">${th('admin_sms_show', { n: p.smsLog.length })}</button>` : ''}
+                  </span>
+                </div>
+                ${!drawn ? `<button class="icon-btn" data-delete-id="${p.id}" data-delete-name="${esc(p.name)}" aria-label="${th('admin_remove_label', { name: p.name })}" title="${th('admin_remove_label', { name: p.name })}">${icon('x')}</button>` : ''}
+                ${hasFailedSms(p) || p.status === 'pending' ? `<div class="person-actions">
+                  <span class="badge ${hasFailedSms(p) ? 'badge-red' : 'badge-gold'}">${hasFailedSms(p) ? t('admin_sms_failed_badge') : t('admin_pending_badge')}</span>
+                  ${p.status === 'pending' && !drawn ? `<button class="btn btn-ghost btn-small" data-resend-id="${p.id}" data-resend-name="${esc(p.name)}">${t('admin_resend_btn')}</button>` : ''}
+                </div>` : ''}
               </div>
               ${p.smsLog?.length ? `<div class="sms-history" id="sms-${p.id}" hidden>${p.smsLog.slice().reverse().map(renderSmsEntry).join('')}</div>` : ''}`).join('')}
       </div>
@@ -210,7 +226,7 @@
           <div id="drawMsg"></div>
         </div>` : `
         <div style="margin-top:1rem;padding:1rem;background:var(--green-soft);border-radius:8px;text-align:center">
-          <p style="color:var(--green);font-size:0.9rem">${data.isTest ? t('admin_done_test') : t('admin_done_sms')}</p>
+          <p style="color:var(--green);font-size:0.9rem">${icon('checkCircle')} ${data.isTest ? t('admin_done_test') : t('admin_done_sms')}</p>
           <p style="color:var(--muted);font-size:0.8rem;margin-top:0.3rem">${data.isTest ? '' : t('admin_private')}</p>
         </div>
         <div id="addMsg"></div>
@@ -219,6 +235,9 @@
           <p style="font-size:0.82rem;color:var(--muted);margin-bottom:0.5rem">${t('admin_test_assignments')}</p>
           ${data.testLog.map(e => `<div class="test-log-item"><strong>${esc(e.giver)}</strong> → ${esc(e.receiver)}<a href="${esc(e.viewUrl)}" target="_blank">${t('admin_view')}</a></div>`).join('')}
         </div>` : ''}`}
+
+      <div class="divider" style="margin-top:1.25rem"></div>
+      <div class="quiet-link">${linkBox('roundUrl', t('admin_round_link_label'), `${location.origin}/draws/${data.slug}`, t('admin_round_link_hint'))}</div>
     `;
 
     if (!drawn) {
@@ -234,6 +253,8 @@
       const box = document.getElementById(`sms-${sms.dataset.smsId}`);
       box.hidden = !box.hidden;
       sms.setAttribute('aria-expanded', String(!box.hidden));
+      const n = drawData.participants.find(p => String(p.id) === sms.dataset.smsId)?.smsLog.length;
+      sms.textContent = box.hidden ? th('admin_sms_show', { n }) : t('admin_sms_hide');
       return;
     }
     const resend = e.target.closest('[data-resend-id]');
@@ -244,7 +265,7 @@
     if (notify) return notifyParticipant(notify.dataset.notifyId, notify.dataset.notifyName);
   });
 
-  const SMS_ICONS = { invite: '✉️', invite_resent: '🔁', check_invite: '🙋', added: '➕', assignment: '🎁', assignment_resent: '🔁', otp: '👀' };
+  const SMS_ICONS = { invite: 'mail', invite_resent: 'resend', check_invite: 'userCheck', added: 'plus', assignment: 'gift', assignment_resent: 'resend', otp: 'eye' };
 
   function relativeTime(d) {
     const rtf = new Intl.RelativeTimeFormat(getLang(), { numeric: 'auto' });
@@ -264,8 +285,8 @@
     const exact = d.toLocaleString(getLang(), { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
     const failed = e.status === 'failed';
     return `<div class="sms-entry${failed ? ' failed' : ''}">
-      <span>${failed ? '⚠️' : (SMS_ICONS[e.event] || '💬')}</span>
-      <span>${esc(t('sms_event_' + e.event))}${failed ? ` — ${t('sms_failed_suffix')}` : ''}</span>
+      <span>${icon(failed ? 'alert' : (SMS_ICONS[e.event] || 'message'))}</span>
+      <span>${esc(t('sms_event_' + e.event))}${failed ? ` – ${t('sms_failed_suffix')}` : ''}</span>
       <time datetime="${esc(d.toISOString())}" title="${esc(exact)}">${esc(relativeTime(d))}</time>
       ${failed && e.error ? `<span class="reason">${esc(smsErrorText(e.error))}</span>` : ''}
     </div>`;
