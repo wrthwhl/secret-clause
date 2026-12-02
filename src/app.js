@@ -847,7 +847,7 @@ const PREVIEW_IMAGES = 5;
 const templates = new Map();
 
 async function pageTemplate(file) {
-  if (!templates.has(file)) {
+  if (!templates.has(file) || process.env.NODE_ENV !== 'production') { // re-read while developing
     let html;
     try {
       html = await readFile(join(process.cwd(), 'public', file), 'utf8');
