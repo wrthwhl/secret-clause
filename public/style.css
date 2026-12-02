@@ -51,7 +51,7 @@ body {
 .page { max-width: 520px; margin: 0 auto; display: flex; flex-direction: column; gap: 1.25rem; }
 
 .logo { text-align: center; padding-block: 1.5rem; }
-.logo .pine { font-size: 2rem; }
+.logo .pine { width: 64px; height: 64px; border-radius: 50%; border: 2px solid var(--gold); display: block; margin: 0 auto; }
 .logo h1 {
   font-family: 'Playfair Display', Georgia, serif;
   font-size: clamp(1.8rem, 5vw, 2.4rem);
