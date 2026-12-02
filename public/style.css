@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=Inter:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=Inter:wght@400;500;600;700&display=swap');
 
 /* Layout: centered narrow column, card-based */
 :root {
@@ -52,12 +52,16 @@ body {
 
 .logo { text-align: center; padding-block: 1.5rem; }
 .logo .pine { width: 64px; height: 64px; border-radius: 50%; border: 2px solid var(--gold); display: block; margin: 0 auto; }
-.logo h1 {
-  font-family: 'Playfair Display', Georgia, serif;
-  font-size: clamp(1.8rem, 5vw, 2.4rem);
-  color: var(--green);
+.logo h1, .brand-name {
+  /* Same as the name on the link-preview images: bold sans-serif capitals in gold */
+  font-family: 'Inter', system-ui, sans-serif;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--gold);
+  font-size: clamp(1.25rem, 4vw, 1.5rem);
   line-height: 1.1;
-  margin-top: 0.4rem;
+  margin-top: 0.75rem;
 }
 .logo p { color: var(--muted); font-size: 0.9rem; margin-top: 0.4rem; }
 
