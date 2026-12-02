@@ -22,11 +22,11 @@ export async function sendSms(to, body) {
 }
 
 export function assignmentMessage(receiverName, viewUrl) {
-  return `🎅 Secret Clause: Du schenkst ${receiverName}! Sieh deine Zuteilung jederzeit: ${viewUrl}`;
+  return `🎅 Secret Clause: Du beschenkst ${receiverName}! Psst, nicht verraten. Nachschauen kannst du jederzeit hier: ${viewUrl}`;
 }
 
 export function otpMessage(code) {
-  return `Dein Secret-Clause-Code lautet ${code}. Er läuft in 10 Minuten ab.`;
+  return `Dein Secret-Clause-Code: ${code}. Er gilt 10 Minuten.`;
 }
 
 export function inviteMessage(ownerName, drawName, acceptUrl) {

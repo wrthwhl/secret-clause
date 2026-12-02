@@ -122,7 +122,7 @@
       btn.disabled = true;
       btn.innerHTML = `<span class="spinner"></span> ${t('accept_joining')}`;
       const r = await fetch(`/api/r/${encodeURIComponent(slug)}/accept`, { method: 'POST' });
-      if (r.ok) return load();
+      if (r.ok || r.status === 401) return load(); // 401: logged out meanwhile, so load() shows the login
       const msg = document.getElementById('msg');
       msg.className = 'msg msg-error';
       msg.textContent = r.status === 410 ? t('my_draws_p_missed') : t('round_no_access');

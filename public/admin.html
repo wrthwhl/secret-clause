@@ -161,7 +161,7 @@
       ${data.isTest ? `<div class="test-banner">${t('admin_test_banner')}</div>` : ''}
       ${renderAlert(data, drawn)}
 
-      ${!isStrict ? linkBox('inviteUrl', t('admin_invite_link_label'), data.inviteUrl) : ''}
+      ${!isStrict && !drawn ? linkBox('inviteUrl', t('admin_invite_link_label'), data.inviteUrl) : ''}
       ${linkBox('roundUrl', t('admin_round_link_label'), `${location.origin}/draws/${data.slug}`, t('admin_round_link_hint'))}
 
       <div class="divider"></div>
@@ -200,7 +200,7 @@
 
         <div class="divider" style="margin-top:1rem"></div>
         <div style="margin-top:1rem">
-          <button class="btn btn-danger" id="drawBtn" onclick="draw()"
+          <button class="btn btn-primary" id="drawBtn" onclick="draw()"
             ${confirmed.length < minPeople ? 'disabled' : ''}>
             ${data.isTest ? t('admin_draw_test') : t('admin_draw_sms')}
           </button>
@@ -211,7 +211,7 @@
         </div>` : `
         <div style="margin-top:1rem;padding:1rem;background:var(--green-soft);border-radius:8px;text-align:center">
           <p style="color:var(--green);font-size:0.9rem">${data.isTest ? t('admin_done_test') : t('admin_done_sms')}</p>
-          <p style="color:var(--muted);font-size:0.8rem;margin-top:0.3rem">${data.isTest ? t('admin_test_assignments') : t('admin_private')}</p>
+          <p style="color:var(--muted);font-size:0.8rem;margin-top:0.3rem">${data.isTest ? '' : t('admin_private')}</p>
         </div>
         <div id="addMsg"></div>
         ${data.testLog?.length ? `
