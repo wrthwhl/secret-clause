@@ -19,6 +19,7 @@ beforeAll(async () => {
 afterEach(async () => {
   await db.batch([
     { sql: 'DELETE FROM sms_log', args: [] },
+    { sql: 'DELETE FROM sms_slots', args: [] },
     { sql: 'DELETE FROM owner_otps', args: [] },
     { sql: 'DELETE FROM owner_sessions', args: [] },
     { sql: 'DELETE FROM otps', args: [] },
@@ -691,6 +692,7 @@ describe('SMS log', () => {
     let draw = await getAdminDraw(adminToken);
     const id = draw.participants[0].id;
     await request(app).post(`/api/admin/${adminToken}/participants/${id}/resend`).send();
+    await db.execute('DELETE FROM sms_slots'); // the limit on resending has its own tests
     await request(app).post(`/api/draws/${draw.slug}/check-invite`).send({ phone: '+41791000001' });
 
     draw = await getAdminDraw(adminToken);

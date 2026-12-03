@@ -8,6 +8,7 @@ import { db, tokenExpiry } from './db.js';
 import { nanoid } from 'nanoid';
 import { drawAssignments } from './draw.js';
 import { sendSms, assignmentMessage, otpMessage, inviteMessage, addedMessage } from './sms.js';
+import { takeSmsSlot, clientIp, SmsLimitError } from './sms-limits.js';
 
 const app = express();
 const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
@@ -25,19 +26,31 @@ async function logSms(participantId, event, status, error = null) {
   }
 }
 
-// Sends an SMS to a participant and records the outcome; rethrows on failure.
-async function sendToParticipant(participantId, to, body, event) {
+// Sends an SMS to a participant and records the outcome; rethrows on failure. A message stopped by a limit is
+// recorded only if it's one the person hasn't had yet: a blocked resend must not look like a lost message.
+async function sendToParticipant(participant, body, event, ip = null) {
+  const { id, phone, draw_id: drawId } = participant;
   try {
-    await sendSms(to, body);
+    await takeSmsSlot(event, { phone, drawId, ip });
+  } catch (err) {
+    console.error('SMS not sent:', event, err.message);
+    if (['invite', 'added', 'assignment'].includes(event)) await logSms(id, event, 'failed');
+    throw err;
+  }
+  try {
+    await sendSms(phone, body);
   } catch (err) {
     console.error('SMS error:', err.code ?? '', err.message);
     // Twilio errors carry a numeric code (e.g. 21608 = trial account, unverified number).
     const reason = `${err.code ? `${err.code}: ` : ''}${err.message || 'Unknown error'}`.slice(0, 300);
-    await logSms(participantId, event, 'failed', reason);
+    await logSms(id, event, 'failed', reason);
     throw err;
   }
-  await logSms(participantId, event, 'sent');
+  await logSms(id, event, 'sent');
 }
+
+// Over a limit, the answer is 429 ("not now"); any other failure is a 500.
+const smsStatus = (err) => (err instanceof SmsLimitError ? 429 : 500);
 
 async function ownsADraw(phone) {
   if (!phone) return false;
@@ -108,7 +121,6 @@ const normalisePhone = (phone) => phone.trim().replace(/\s+/g, '');
 const devLogOtp = () => process.env.DEV_LOG_OTP === '1' && process.env.NODE_ENV !== 'production';
 if (devLogOtp()) console.warn('⚠️  DEV_LOG_OTP is on: organiser login codes are logged, not texted. Never set this in production.');
 const OWNER_OTP_MAX_ATTEMPTS = 5;
-const OWNER_OTP_MAX_PER_10_MIN = 3;
 
 app.use(express.json());
 app.use(cookieParser());
@@ -161,7 +173,7 @@ async function runDraw(draw, { auto = false } = {}) {
       console.log(`[TEST] SMS to ${giver.name} (${giver.phone}): ${msg}`);
     } else {
       try {
-        await sendToParticipant(giver.id, giver.phone, msg, 'assignment');
+        await sendToParticipant(giver, msg, 'assignment');
       } catch (err) {
         errors.push({ id: giver.id, name: giver.name, error: err.message });
       }
@@ -311,7 +323,7 @@ app.post('/api/admin/:token/participants', async (req, res) => {
     if (draw.is_test) {
       console.log(`[TEST] Invite SMS to ${name} (${normalised}): ${inviteMessage(draw.owner_name, draw.name, acceptUrl)}`);
     } else {
-      try { await sendToParticipant(newId, normalised, inviteMessage(draw.owner_name, draw.name, acceptUrl), 'invite'); }
+      try { await sendToParticipant({ id: newId, phone: normalised, draw_id: draw.id }, inviteMessage(draw.owner_name, draw.name, acceptUrl), 'invite'); }
       catch { smsFailed = true; }
     }
     res.json({ success: true, status: 'pending', smsFailed });
@@ -325,7 +337,7 @@ app.post('/api/admin/:token/participants', async (req, res) => {
     if (draw.is_test) {
       console.log(`[TEST] Added SMS to ${name} (${normalised}): ${addedMessage(draw.owner_name, draw.name)}`);
     } else {
-      try { await sendToParticipant(newId, normalised, addedMessage(draw.owner_name, draw.name), 'added'); }
+      try { await sendToParticipant({ id: newId, phone: normalised, draw_id: draw.id }, addedMessage(draw.owner_name, draw.name), 'added'); }
       catch { smsFailed = true; }
     }
     res.json({ success: true, status: 'confirmed', smsFailed });
@@ -368,8 +380,8 @@ app.post('/api/admin/:token/participants/:id/notify', async (req, res) => {
   if (draw.is_test) {
     console.log(`[TEST] Resend assignment to ${p.name}: ${assignmentMessage(p.receiver_name, viewUrl)}`);
   } else {
-    try { await sendToParticipant(p.id, p.phone, assignmentMessage(p.receiver_name, viewUrl), 'assignment_resent'); }
-    catch { return res.status(500).json({ error: 'Could not send SMS.' }); }
+    try { await sendToParticipant(p, assignmentMessage(p.receiver_name, viewUrl), 'assignment_resent'); }
+    catch (err) { return res.status(smsStatus(err)).json({ error: 'Could not send SMS.' }); }
   }
   res.json({ success: true });
 });
@@ -392,8 +404,8 @@ app.post('/api/admin/:token/participants/:id/resend', async (req, res) => {
   if (draw.is_test) {
     console.log(`[TEST] Resend invite to ${participant.name} (${participant.phone}): ${inviteMessage(draw.owner_name, draw.name, acceptUrl)}`);
   } else {
-    try { await sendToParticipant(participant.id, participant.phone, inviteMessage(draw.owner_name, draw.name, acceptUrl), 'invite_resent'); }
-    catch { return res.status(500).json({ error: 'Could not send SMS.' }); }
+    try { await sendToParticipant(participant, inviteMessage(draw.owner_name, draw.name, acceptUrl), 'invite_resent'); }
+    catch (err) { return res.status(smsStatus(err)).json({ error: 'Could not send SMS.' }); }
   }
   res.json({ success: true });
 });
@@ -475,8 +487,8 @@ app.post('/api/draws/:slug/check-invite', async (req, res) => {
   if (draw.is_test) {
     console.log(`[TEST] check-invite resend to ${participant.name} (${normalised}): ${inviteMessage(draw.owner_name, draw.name, acceptUrl)}`);
   } else {
-    try { await sendToParticipant(participant.id, normalised, inviteMessage(draw.owner_name, draw.name, acceptUrl), 'check_invite'); }
-    catch { return res.status(500).json({ error: 'Could not send SMS.' }); }
+    try { await sendToParticipant(participant, inviteMessage(draw.owner_name, draw.name, acceptUrl), 'check_invite', clientIp(req)); }
+    catch (err) { return res.status(smsStatus(err)).json({ error: 'Could not send SMS.' }); }
   }
   return res.json({ status: 'sent' });
 });
@@ -592,11 +604,10 @@ app.post('/api/owner/otp/request', async (req, res) => {
     return res.json({ success: true });
   }
 
-  const { rows: recent } = await db.execute({
-    sql: "SELECT COUNT(*) AS n FROM owner_otps WHERE phone = ? AND created_at > datetime('now', '-10 minutes')",
-    args: [normalised],
-  });
-  if (Number(recent[0].n) >= OWNER_OTP_MAX_PER_10_MIN) {
+  try {
+    await takeSmsSlot('otp', { phone: normalised, ip: clientIp(req) });
+  } catch (err) {
+    if (!(err instanceof SmsLimitError)) throw err;
     return res.status(429).json({ error: 'Too many codes requested. Please wait a few minutes.' });
   }
 

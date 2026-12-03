@@ -67,6 +67,16 @@ export async function initDb() {
       sent_at       TEXT    NOT NULL DEFAULT (datetime('now'))
     );
 
+    -- One row per SMS of the last 24 hours, for the limits in sms-limits.js.
+    CREATE TABLE IF NOT EXISTS sms_slots (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      event      TEXT NOT NULL,
+      phone      TEXT NOT NULL,
+      draw_id    INTEGER DEFAULT NULL,
+      ip         TEXT DEFAULT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
     CREATE TABLE IF NOT EXISTS owner_otps (
       id         INTEGER PRIMARY KEY AUTOINCREMENT,
       phone      TEXT NOT NULL,
