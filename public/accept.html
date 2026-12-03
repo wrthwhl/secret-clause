@@ -82,13 +82,13 @@
       const data = await r.json();
       if (!r.ok) throw new Error(data.error);
 
-      document.getElementById('mainCard').innerHTML = `
+      smoothly(() => { document.getElementById('mainCard').innerHTML = `
         <div style="text-align:center;padding:1rem 0">
-          <div class="big-icon" style="display:flex;justify-content:center">${santaPic('sunglasses')}</div>
+          <div class="big-icon" style="display:flex;justify-content:center">${santaPic('hiding')}</div>
           <p style="font-family:'Playfair Display',serif;font-size:1.3rem;color:var(--green)">${t('accept_success')}</p>
           <p style="color:var(--muted);font-size:0.875rem;margin-top:0.5rem">${t('accept_sms')}</p>
           <p style="margin-top:1.5rem"><a href="${roundLink}" style="font-size:0.875rem;color:var(--muted)">${t('accept_check_later')}</a></p>
-        </div>`;
+        </div>`; });
     } catch (err) {
       msg.className = 'msg msg-error';
       msg.textContent = err.message;

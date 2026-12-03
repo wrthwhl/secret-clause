@@ -9,9 +9,8 @@
         <p class="reveal-label" style="margin-top:0.75rem">${th('view_giving_to', { name: me })}</p>
         <button class="reveal-santa" id="revealBtn">
           <span class="reveal-stage">
-            <img src="/santa-lowered.webp" alt="" width="633" height="720">
-            <span class="reveal-wrap"><img src="/santa-wrap.webp" alt="" width="414" height="110"></span>
-            <img class="reveal-lid" src="/santa-lid.webp" alt="" width="414" height="62">
+            <img class="reveal-head" src="/santa-head.webp" alt="" width="633" height="430">
+            <img class="reveal-gift" src="/santa-gift.webp" alt="" width="633" height="495">
           </span>
           <span class="reveal-tap">${t(touch ? 'view_tap' : 'view_click')}</span>
         </button>
@@ -29,8 +28,7 @@
     const btn = card.querySelector('#revealBtn');
     const stage = card.querySelector('.reveal-stage');
     // Shown only when complete, so Santa never appears with the gift half drawn.
-    Promise.allSettled([...stage.children].map(el => (el.matches('img') ? el : el.firstElementChild).decode()))
-      .then(() => stage.classList.add('ready'));
+    Promise.allSettled([...stage.children].map(img => img.decode())).then(() => stage.classList.add('ready'));
     btn.onclick = () => {
       btn.disabled = true;
       btn.classList.add('open');

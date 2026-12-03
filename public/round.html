@@ -108,7 +108,7 @@
       btn.disabled = true;
       btn.innerHTML = `<span class="spinner"></span> ${t('accept_joining')}`;
       const r = await fetch(`/api/r/${encodeURIComponent(slug)}/accept`, { method: 'POST' });
-      if (r.ok || r.status === 401) return load(); // 401: logged out meanwhile, so load() shows the login
+      if (r.ok || r.status === 401) return smoothly(load); // 401: logged out meanwhile, so load() shows the login
       const msg = document.getElementById('msg');
       msg.className = 'msg msg-error';
       msg.textContent = r.status === 410 ? t('my_draws_p_missed') : t('round_no_access');
@@ -164,7 +164,7 @@
     if (data.assignment) return renderAssignment(data);
     if (p.status === 'pending' && !data.drawnAt) return renderInvitation(data);
     if (p.status === 'pending') return renderStatus(iconRing('clock'), t('my_draws_p_missed'), '', data.name);
-    return renderStatus(santaPic('sunglasses'), t('accept_success'), t('accept_sms'), data.name);
+    return renderStatus(santaPic('hiding'), t('accept_success'), t('accept_sms'), data.name);
   }
 
   exchangeLinkToken().then(load);

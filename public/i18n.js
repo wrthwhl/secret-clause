@@ -547,8 +547,10 @@
   window.icon = (name, cls = '') => `<svg class="ico${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
   window.iconRing = (name) => `<span class="icon-ring" aria-hidden="true"><svg viewBox="0 0 24 24">${ICONS[name]}</svg></span>`;
   // Santa as a picture, for pages where people wait or decide
-  const SANTAS = { hiding: 422, sunglasses: 383 };
-  window.santaPic = (name) => `<img class="santa-pic" src="/santa-${name}-small.webp" alt="" width="${SANTAS[name]}" height="480">`;
+  window.santaPic = (name) => `<img class="santa-pic" src="/santa-${name}-small.webp" alt="" width="422" height="480">`;
+  // Changes the page with a short fade. What both versions share, such as Santa, stays in place.
+  window.smoothly = (change) => (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches
+    ? document.startViewTransition(change).updateCallbackDone : change());
   window.lockIcon = iconRing('lock');
 
   // +41790000000 → +41 79 000 00 00 (Swiss layout; other countries get light grouping)
