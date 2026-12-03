@@ -515,6 +515,17 @@
   const linkDate = (iso) => new Date(iso).toLocaleString(getLang(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const linkName = (l) => l.name || t('admin_link_n').replace('{n}', l.number);
 
+  function linkInfo(l) {
+    const count = (key, n) => th(`admin_link_${key}_${n === 1 ? 'one' : 'many'}`, { n });
+    return [
+      th('admin_link_until', { date: linkDate(l.expires_at) }),
+      count('visits', l.visits),
+      count('codes', l.codes),
+      l.refused && count('refused', l.refused >= 100 ? '100+' : l.refused), // noted up to 100
+      count('joins', l.joins),
+    ].filter(Boolean).join(' · ');
+  }
+
   function renderLinks(data) {
     const links = data.joinLinks;
     if (freshLink && !links.some(l => l.id === freshLink.id)) freshLink = null; // stopped or expired
@@ -533,7 +544,7 @@
           <div class="person-item">
             <div class="person-main">
               <span class="person-name">${esc(linkName(l))}</span>
-              <span class="hint">${th('admin_link_info', { date: linkDate(l.expires_at), codes: l.codes, joins: l.joins })}</span>
+              <span class="hint">${linkInfo(l)}</span>
             </div>
             <button class="icon-btn" data-link-stop="${l.id}" aria-label="${th('admin_link_stop', { name: linkName(l) })}" title="${th('admin_link_stop', { name: linkName(l) })}">${icon('x')}</button>
           </div>`).join('')}

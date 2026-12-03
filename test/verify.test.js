@@ -14,7 +14,7 @@ const ADMIN = '+41700000000';
 
 beforeAll(initDb);
 beforeEach(async () => {
-  for (const t of ['sms_slots', 'sms_blocks', 'join_link_codes', 'join_links', 'join_issues', 'sms_log', 'owner_otps', 'owner_sessions', 'assignments', 'participants', 'draws']) {
+  for (const t of ['sms_slots', 'sms_blocks', 'join_links', 'join_issues', 'sms_log', 'owner_otps', 'owner_sessions', 'assignments', 'participants', 'draws']) {
     await db.execute(`DELETE FROM ${t}`);
   }
   vi.clearAllMocks();
@@ -226,31 +226,59 @@ describe('join links', () => {
     expect((await admin()).joinLinks).toEqual([]);
   });
 
-  it('are listed by how many people asked for a code, under their name or number', async () => {
+  const counts = async () => (await admin()).joinLinks.map(l => [l.number, l.codes, l.refused, l.joins]);
+  const withDailyLimit = async (n, act) => {
+    vi.stubEnv('SMS_DAILY_LIMIT', n);
+    try { return await act(); } finally { vi.unstubAllEnvs(); }
+  };
+
+  it('are listed by how many people received codes, under their name or number', async () => {
     await db.execute("INSERT INTO draws (id, name, slug, admin_token, owner_name, has_join_links) VALUES (1, 'R', 'slug', 'admin', 'O', 1)");
     const a = await create('  Family chat '); const b = await create(); await create('x'.repeat(60));
-    await joinWith(key(b.url), '+41791000002'); await joinWith(key(b.url), '+41791000003'); await joinWith(key(a.url), PHONE);
-    for (let i = 4; i < 7; i++) { // asked but never joined, the last one twice
-      await post(`/api/draws/${key(a.url)}/join/code`, { name: 'Me', phone: `+4179100000${i}` });
+    const ask = (l, n) => post(`/api/draws/${key(l.url)}/join/code`, { name: 'Me', phone: `+4179100000${n}` });
+    await ask(a, 4); await ask(a, 5); await ask(a, 5); await ask(a, 6); // one of them twice
+    for (const n of [2, 3]) {
+      await ask(b, n);
+      await post(`/api/draws/${key(b.url)}/join`, { name: 'Me', phone: `+4179100000${n}`, code: await latestCode() });
     }
-    await db.execute('DELETE FROM sms_slots');
-    await post(`/api/draws/${key(a.url)}/join/code`, { name: 'Me', phone: '+41791000006' });
     expect((await admin()).joinLinks.map(l => [l.name, l.number, l.codes, l.joins]))
-      .toEqual([['Family chat', 1, 4, 1], ['', 2, 2, 2], ['x'.repeat(40), 3, 0, 0]]);
+      .toEqual([['Family chat', 1, 3, 0], ['', 2, 2, 2], ['x'.repeat(40), 3, 0, 0]]);
   });
 
-  it('count nobody when no code went out, and forget the numbers once the link is stopped', async () => {
+  it('count a number once when a limit refuses it, and not when the app is out of SMS', async () => {
+    await round();
+    for (let i = 0; i < 6; i++) await askCode(); // 3 sent, 3 refused
+    expect(await counts()).toEqual([[1, 1, 1, 0]]);
+    expect((await withDailyLimit('3', () => askCode('+41791000002'))).status).toBe(429);
+    expect(await counts()).toEqual([[1, 1, 1, 0]]);
+  });
+
+  it('a refused code uses up no limit', async () => {
+    await round();
+    for (let i = 0; i < 6; i++) await askCode();
+    expect((await withDailyLimit('4', () => askCode('+41791000002'))).status).toBe(200);
+  });
+
+  it('note at most 100 refused numbers', async () => {
+    await round();
+    for (let i = 0; i < 130; i++) await askCode(`+41791${String(i).padStart(6, '0')}`); // 20 an hour per address
+    expect(await counts()).toEqual([[1, 20, 100, 0]]);
+  });
+
+  it('do not count a code that failed to send', async () => {
     await round();
     sendSms.mockRejectedValueOnce(new Error('boom'));
     await askCode('+41791000002');
-    expect((await admin()).joinLinks[0].codes).toBe(0);
-    await askCode();
-    expect((await admin()).joinLinks[0].codes).toBe(1);
-    await initDb(); // an active link keeps its count
-    expect((await admin()).joinLinks[0].codes).toBe(1);
-    await request(app).delete('/api/admin/admin/join-links');
-    await initDb();
-    expect((await db.execute('SELECT * FROM join_link_codes')).rows).toHaveLength(0);
+    expect(await counts()).toEqual([[1, 0, 0, 0]]);
+  });
+
+  it('count visits, but not chat previews', async () => {
+    await round();
+    const visit = (ua) => open('slug').set('User-Agent', ua);
+    await visit('Mozilla/5.0 (iPhone)');
+    await visit('Mozilla/5.0 (Linux; Android 13; CUBOT P80)');
+    for (const ua of ['WhatsApp/2.23.20.0', 'TelegramBot (like TwitterBot)', 'facebookexternalhit/1.1', 'Slackbot-LinkExpanding 1.0']) await visit(ua);
+    expect((await admin()).joinLinks[0].visits).toBe(2);
   });
 
   it("the round's permanent address does not let anyone join or see who is in", async () => {
@@ -449,7 +477,7 @@ describe('app admins', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     // Runs one test round's messages as the live site would and returns what was logged.
     const logged = async (env, value, mode, act) => {
-      for (const t of ['join_link_codes', 'join_links', 'assignments', 'participants', 'draws']) await db.execute(`DELETE FROM ${t}`);
+      for (const t of ['join_links', 'assignments', 'participants', 'draws']) await db.execute(`DELETE FROM ${t}`);
       await round({ mode, test: 1 });
       await db.execute("UPDATE draws SET name = 'Bürowichteln', owner_name = 'Olivia'");
       log.mockClear();

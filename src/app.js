@@ -9,7 +9,7 @@ import { nanoid } from 'nanoid';
 import { drawAssignments, isValidDraw } from './draw.js';
 import { sendSms, assignmentMessage, otpMessage, inviteMessage, addedMessage } from './sms.js';
 import { normalisePhone, isValidPhone } from '../public/phone.js';
-import { takeSmsSlot, clientIp, SmsLimitError } from './sms-limits.js';
+import { takeSmsSlot, clientIp, SmsLimitError, unlinkSmsSlot, linkCounts } from './sms-limits.js';
 import { maskName, maskPhone } from './mask.js';
 
 const app = express();
@@ -162,7 +162,7 @@ async function drawByJoinLink(key, graceMs = 0) {
 async function activeLinks(draw) {
   if (draw.invite_mode === 'strict' || draw.drawn_at) return [];
   const { rows } = await db.execute({
-    sql: `SELECT id, number, name, expires_at, joins, (SELECT COUNT(*) FROM join_link_codes WHERE link_id = join_links.id) AS codes
+    sql: `SELECT id, number, name, expires_at, visits, joins, ${linkCounts}
           FROM join_links WHERE draw_id = ? AND stopped = 0 AND expires_at > ? ORDER BY codes DESC, joins DESC, number DESC`,
     args: [draw.id, new Date().toISOString()],
   });
@@ -556,9 +556,15 @@ app.post('/api/admin/:token/draw', async (req, res) => {
 // ── Participants / Join ────────────────────────────────────────────────────
 
 // :slug in these routes is the last part of the join link.
+const PREVIEW_BOT = /(?<!cu)bot|crawl|spider|preview|externalhit|^whatsapp/i; // Cubot makes phones
+
 app.get('/api/draws/:slug', async (req, res) => {
   const draw = await drawByJoinLink(req.params.slug);
   if (!draw) return linkExpired(res);
+  // Chat apps that open a link to preview it are not visitors.
+  if (draw.link_id && !PREVIEW_BOT.test(req.headers['user-agent'] ?? '')) {
+    await db.execute({ sql: 'UPDATE join_links SET visits = visits + 1 WHERE id = ?', args: [draw.link_id] });
+  }
   const { name, slug, owner_name, is_test, invite_mode, drawn_at } = draw;
   res.json({ name, slug, owner_name, is_test, invite_mode, drawn_at });
 });
@@ -656,9 +662,7 @@ app.post('/api/draws/:slug/join/code', async (req, res) => {
   // Someone with this phone asked not to be texted about this round.
   if (await isBlocked(j.draw.id, j.phone)) return res.status(429).json({ error: 'Could not send SMS.' });
   const onStuck = (reason) => noteJoinIssue(j, reason);
-  if (!(await sendCode(req, res, j.phone, onStuck))) return;
-  await db.execute({ sql: 'INSERT OR IGNORE INTO join_link_codes (link_id, phone) VALUES (?, ?)', args: [j.draw.link_id, j.phone] });
-  res.json({ success: true, needsCode: true });
+  if (await sendCode(req, res, j.phone, { onStuck, linkId: j.draw.link_id })) res.json({ success: true, needsCode: true });
 });
 
 app.post('/api/draws/:slug/join', async (req, res) => {
@@ -781,9 +785,10 @@ async function noteCodeLimit(phone) {
 }
 
 // Texts a code that proves the phone is theirs. Answers the request itself if that fails.
-async function sendCode(req, res, normalised, onStuck = async () => {}) {
+async function sendCode(req, res, normalised, { onStuck = async () => {}, linkId = null } = {}) {
+  let slot;
   try {
-    await takeSmsSlot('otp', { phone: normalised, ip: clientIp(req) });
+    slot = await takeSmsSlot('otp', { phone: normalised, ip: clientIp(req), linkId });
   } catch (err) {
     if (!(err instanceof SmsLimitError)) throw err;
     if (err.codes) await noteCodeLimit(normalised);
@@ -813,6 +818,7 @@ async function sendCode(req, res, normalised, onStuck = async () => {}) {
     console.error('SMS error:', err.code ?? '', err.message);
     const reason = `${err.code ? `${err.code}: ` : ''}${err.message || 'Unknown error'}`.slice(0, 300);
     for (const id of logIds) await logSms(id, 'otp', 'failed', reason);
+    if (linkId) await unlinkSmsSlot(slot);
     await onStuck('sms');
     res.status(500).json({ error: 'Could not send SMS. Please try again.' });
     return false;

@@ -86,14 +86,8 @@ export async function initDb() {
       expires_at TEXT NOT NULL,
       stopped    INTEGER NOT NULL DEFAULT 0,
       joins      INTEGER NOT NULL DEFAULT 0,
+      visits     INTEGER NOT NULL DEFAULT 0,
       UNIQUE (draw_id, number)
-    );
-
-    -- Numbers a join link has sent a code to, to count each person once. Deleted at the first start after the link stops working.
-    CREATE TABLE IF NOT EXISTS join_link_codes (
-      link_id    INTEGER NOT NULL REFERENCES join_links(id),
-      phone      TEXT NOT NULL,
-      PRIMARY KEY (link_id, phone)
     );
 
     -- People who tried to join by link but got stuck. Their numbers are not confirmed. Deleted once the round is drawn.
@@ -151,6 +145,8 @@ export async function initDb() {
     `ALTER TABLE draws ADD COLUMN auto_draw INTEGER NOT NULL DEFAULT 0`,
     // 1 = the round uses join_links (below); 0 = it is from before and its link was the slug.
     `ALTER TABLE draws ADD COLUMN has_join_links INTEGER NOT NULL DEFAULT 0`,
+    // Which join link a code was asked for with.
+    `ALTER TABLE sms_slots ADD COLUMN link_id INTEGER DEFAULT NULL`,
   ];
   for (const sql of migrations) {
     try { await db.execute(sql); } catch {}
@@ -166,9 +162,6 @@ export async function initDb() {
     await db.batch([
       "DELETE FROM owner_otps WHERE created_at < datetime('now', '-1 day')",
       "DELETE FROM otps WHERE created_at < datetime('now', '-1 day')",
-      `DELETE FROM join_link_codes WHERE link_id IN (SELECT l.id FROM join_links l JOIN draws d ON d.id = l.draw_id
-        WHERE l.stopped = 1 OR l.expires_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now') OR d.drawn_at IS NOT NULL)`,
-      "DELETE FROM owner_sessions WHERE created_at < datetime('now', '-28 days')",
     ], 'write');
   } catch {}
 }

@@ -18,6 +18,27 @@ const RESEND_EVENTS = ['invite_resent', 'assignment_resent', 'check_invite'];
 // The draw's own messages aren't here: they must not run into the round's limit halfway through.
 const ORGANISER_EVENTS = ['invite', 'added', 'invite_resent', 'assignment_resent'];
 
+// A code refused by a limit, noted once per number and join link. It is no SMS, so no limit counts it.
+const REFUSED = 'otp_refused';
+const MAX_REFUSED = 100;
+
+function noteRefused(key, linkId) {
+  return db.execute({
+    sql: `INSERT INTO sms_slots (event, phone, link_id) SELECT '${REFUSED}', ?, ?
+          WHERE NOT EXISTS (SELECT 1 FROM sms_slots WHERE event = '${REFUSED}' AND phone = ? AND link_id = ?)
+            AND (SELECT COUNT(*) FROM sms_slots WHERE event = '${REFUSED}' AND link_id = ?) < ?`,
+    args: [key, linkId, key, linkId, linkId, MAX_REFUSED],
+  });
+}
+
+// For a code that failed to send, so it doesn't count as received.
+export const unlinkSmsSlot = (id) => db.execute({ sql: 'UPDATE sms_slots SET link_id = NULL WHERE id = ?', args: [id] });
+
+// SQL: how many numbers got a code, or were refused one, through the link. Slots live as long as a link does: a day.
+export const linkCounts = `
+  (SELECT COUNT(DISTINCT phone) FROM sms_slots WHERE link_id = join_links.id AND event = 'otp') AS codes,
+  (SELECT COUNT(*) FROM sms_slots WHERE link_id = join_links.id AND event = '${REFUSED}') AS refused`;
+
 export class SmsLimitError extends Error {
   // daily: waiting a few minutes won't help
   // codes: this phone has used up its login codes for the day
@@ -52,20 +73,20 @@ export function clientIp(req) {
 }
 
 // Takes a slot for one SMS, or throws SmsLimitError. Checking and taking is one statement, so requests arriving
-// at the same moment can't slip past a limit together. A failed SMS keeps its slot.
-export async function takeSmsSlot(event, { phone, drawId = null, ip = null }) {
+// at the same moment can't slip past a limit together. A failed SMS keeps its slot. Returns the slot's id.
+export async function takeSmsSlot(event, { phone, drawId = null, ip = null, linkId = null }) {
   await db.execute("DELETE FROM sms_slots WHERE created_at < datetime('now', '-1 day')");
 
   const key = phoneKey(phone);
   const where = [];
-  const args = [event, key, drawId, ip];
+  const args = [event, key, drawId, ip, linkId];
   const limit = (max, age, condition, ...values) => {
     where.push(`(SELECT COUNT(*) FROM sms_slots WHERE created_at > datetime('now', '${age}') AND ${condition}) < ?`);
     args.push(...values, max);
   };
   const oneOf = (events) => `event IN (${events.map(e => `'${e}'`).join(', ')})`;
 
-  limit(dailyLimit(), '-1 day', '1 = 1');
+  limit(dailyLimit(), '-1 day', `event <> '${REFUSED}'`);
   if (event === 'otp') {
     limit(3, '-10 minutes', "event = 'otp' AND phone = ?", key);
     limit(10, '-1 day', "event = 'otp' AND phone = ?", key);
@@ -77,17 +98,21 @@ export async function takeSmsSlot(event, { phone, drawId = null, ip = null }) {
   }
   if (ORGANISER_EVENTS.includes(event)) limit(100, '-1 day', `${oneOf(ORGANISER_EVENTS)} AND draw_id = ?`, drawId);
 
-  const { rowsAffected } = await db.execute({
-    sql: `INSERT INTO sms_slots (event, phone, draw_id, ip) SELECT ?, ?, ?, ? WHERE ${where.join(' AND ')}`,
+  const { rowsAffected, lastInsertRowid } = await db.execute({
+    sql: `INSERT INTO sms_slots (event, phone, draw_id, ip, link_id) SELECT ?, ?, ?, ?, ? WHERE ${where.join(' AND ')}`,
     args,
   });
   if (!rowsAffected) {
     const { rows: [n] } = await db.execute({
-      sql: `SELECT COUNT(*) AS total, COALESCE(SUM(event = 'otp' AND phone = ?), 0) AS codes
+      sql: `SELECT COALESCE(SUM(event <> '${REFUSED}'), 0) AS total, COALESCE(SUM(event = 'otp' AND phone = ?), 0) AS codes
             FROM sms_slots WHERE created_at > datetime('now', '-1 day')`,
       args: [key],
     });
     const codes = event === 'otp' && Number(n.codes) >= 10;
-    throw new SmsLimitError({ daily: codes || Number(n.total) >= dailyLimit(), codes });
+    const daily = codes || Number(n.total) >= dailyLimit();
+    // Only the number's and the address's own limits say something about the link, not the app's.
+    if (linkId && (codes || !daily)) await noteRefused(key, linkId);
+    throw new SmsLimitError({ daily, codes });
   }
+  return Number(lastInsertRowid);
 }

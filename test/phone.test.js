@@ -14,7 +14,7 @@ const PHONE = '+41791000001';
 
 beforeAll(initDb);
 beforeEach(async () => {
-  for (const t of ['join_link_codes', 'join_links', 'sms_slots', 'sms_log', 'owner_otps', 'owner_sessions', 'assignments', 'participants', 'draws']) {
+  for (const t of ['join_links', 'sms_slots', 'sms_log', 'owner_otps', 'owner_sessions', 'assignments', 'participants', 'draws']) {
     await db.execute(`DELETE FROM ${t}`);
   }
   vi.clearAllMocks();
