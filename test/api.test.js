@@ -669,125 +669,14 @@ describe('POST /api/admin/:token/participants/:id/notify', () => {
   });
 });
 
-// ── OTP flow ───────────────────────────────────────────────────────────────
+// ── Old login ──────────────────────────────────────────────────────────────
 
-describe('OTP flow', () => {
-  async function setupWithDrawn() {
-    const { adminToken } = await createDraw({ inviteMode: 'relaxed' });
-    await addViaAdmin(adminToken, 'Alice', '+41791000001');
-    await addViaAdmin(adminToken, 'Bob', '+41791000002');
-    await addViaAdmin(adminToken, 'Charlie', '+41791000003');
-    await triggerDraw(adminToken);
-    sendSms.mockClear();
-    return adminToken;
-  }
-
-  it('request + verify returns view token and sets cookie', async () => {
-    await setupWithDrawn();
-
-    const r1 = await request(app)
-      .post('/api/otp/request')
-      .send({ phone: '+41791000001' });
-    expect(r1.status).toBe(200);
-    expect(sendSms).toHaveBeenCalledOnce();
-
-    const { rows } = await db.execute({
-      sql: `SELECT o.code FROM otps o
-            JOIN participants p ON p.id = o.participant_id
-            WHERE p.phone = ? ORDER BY o.created_at DESC LIMIT 1`,
-      args: ['+41791000001'],
-    });
-    const code = rows[0].code;
-
-    const r2 = await request(app)
-      .post('/api/otp/verify')
-      .send({ phone: '+41791000001', code });
-    expect(r2.status).toBe(200);
-    expect(r2.body.token).toBeTruthy();
-    expect(r2.headers['set-cookie']).toBeDefined();
-
-    const r3 = await request(app).get(`/api/view/${r2.body.token}`);
-    expect(r3.status).toBe(200);
-    expect(r3.body.giverName).toBe('Alice');
-  });
-
-  it('rejects wrong OTP code', async () => {
-    await setupWithDrawn();
-    await request(app).post('/api/otp/request').send({ phone: '+41791000001' });
-
-    const r = await request(app)
-      .post('/api/otp/verify')
-      .send({ phone: '+41791000001', code: '000000' });
-    expect(r.status).toBe(401);
-  });
-
-  it('OTP cannot be reused', async () => {
-    await setupWithDrawn();
-    await request(app).post('/api/otp/request').send({ phone: '+41791000001' });
-
-    const { rows } = await db.execute({
-      sql: `SELECT o.code FROM otps o
-            JOIN participants p ON p.id = o.participant_id
-            WHERE p.phone = ? ORDER BY o.created_at DESC LIMIT 1`,
-      args: ['+41791000001'],
-    });
-    const code = rows[0].code;
-
-    await request(app).post('/api/otp/verify').send({ phone: '+41791000001', code });
-    const r = await request(app).post('/api/otp/verify').send({ phone: '+41791000001', code });
-    expect(r.status).toBe(401);
-  });
-
-  it('rejects an expired OTP', async () => {
-    await setupWithDrawn();
-    await request(app).post('/api/otp/request').send({ phone: '+41791000001' });
-    const { rows } = await db.execute({
-      sql: `SELECT o.id, o.code FROM otps o
-            JOIN participants p ON p.id = o.participant_id
-            WHERE p.phone = ? ORDER BY o.created_at DESC LIMIT 1`,
-      args: ['+41791000001'],
-    });
-    await db.execute({
-      sql: 'UPDATE otps SET expires_at = ? WHERE id = ?',
-      args: [new Date(Date.now() - 1000).toISOString(), rows[0].id],
-    });
-
-    const r = await request(app)
-      .post('/api/otp/verify')
-      .send({ phone: '+41791000001', code: rows[0].code });
-    expect(r.status).toBe(401);
-  });
-
-  it('succeeds silently for unknown phone (enumeration protection)', async () => {
-    const r = await request(app)
-      .post('/api/otp/request')
-      .send({ phone: '+41799999999' });
-    expect(r.status).toBe(200);
-    expect(sendSms).not.toHaveBeenCalled();
-  });
-
-  it('GET /api/me returns token when session cookie is valid', async () => {
-    await setupWithDrawn();
-    await request(app).post('/api/otp/request').send({ phone: '+41791000001' });
-    const { rows } = await db.execute({
-      sql: `SELECT o.code FROM otps o
-            JOIN participants p ON p.id = o.participant_id
-            WHERE p.phone = ? ORDER BY o.created_at DESC LIMIT 1`,
-      args: ['+41791000001'],
-    });
-    const verifyRes = await request(app)
-      .post('/api/otp/verify')
-      .send({ phone: '+41791000001', code: rows[0].code });
-    const cookie = verifyRes.headers['set-cookie'][0].split(';')[0];
-
-    const r = await request(app).get('/api/me').set('Cookie', cookie);
-    expect(r.status).toBe(200);
-    expect(r.body.token).toBeTruthy();
-  });
-
-  it('GET /api/me returns 401 without cookie', async () => {
-    const r = await request(app).get('/api/me');
-    expect(r.status).toBe(401);
+describe('Old participant login', () => {
+  it('is gone', async () => {
+    const phone = '+41791000001';
+    expect((await request(app).post('/api/otp/request').send({ phone })).status).toBe(404);
+    expect((await request(app).post('/api/otp/verify').send({ phone, code: '123456' })).status).toBe(404);
+    expect((await request(app).get('/api/me').set('Cookie', 'sc_token=x')).status).toBe(404);
   });
 });
 
@@ -818,7 +707,7 @@ describe('SMS log', () => {
     let draw = await getAdminDraw(adminToken);
     const id = draw.participants.find(p => p.name === 'Alice').id;
     await request(app).post(`/api/admin/${adminToken}/participants/${id}/notify`).send();
-    await request(app).post('/api/otp/request').send({ phone: '+41791000001' });
+    await request(app).post('/api/owner/otp/request').send({ phone: '+41791000001' });
 
     draw = await getAdminDraw(adminToken);
     expect(events(draw, 'Alice')).toEqual(['added', 'assignment', 'assignment_resent', 'otp']);

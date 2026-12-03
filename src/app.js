@@ -10,7 +10,6 @@ import { sendSms, assignmentMessage, otpMessage, inviteMessage, addedMessage } f
 
 const app = express();
 const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
-const COOKIE_NAME = 'sc_token';
 const OWNER_COOKIE_NAME = 'sc_owner';
 const COOKIE_MAX_AGE = 4 * 7 * 24 * 60 * 60 * 1000; // 4 weeks
 
@@ -574,71 +573,6 @@ app.get('/api/view/:token', async (req, res) => {
   });
 });
 
-// ── OTP ────────────────────────────────────────────────────────────────────
-
-app.post('/api/otp/request', async (req, res) => {
-  const { phone } = req.body;
-  if (!phone?.trim()) return res.status(400).json({ error: 'Phone number required.' });
-  const normalised = phone.trim().replace(/\s+/g, '');
-
-  const { rows } = await db.execute({
-    sql: "SELECT * FROM participants WHERE phone = ? AND status = 'confirmed' ORDER BY joined_at DESC LIMIT 1",
-    args: [normalised],
-  });
-
-  if (!rows.length) return res.json({ success: true }); // avoid enumeration
-
-  const draw = (await db.execute({ sql: 'SELECT is_test FROM draws WHERE id = ?', args: [rows[0].draw_id] })).rows[0];
-  const participant = rows[0];
-  const code = String(Math.floor(100000 + Math.random() * 900000));
-  const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
-
-  await db.execute({
-    sql: 'INSERT INTO otps (participant_id, code, expires_at) VALUES (?, ?, ?)',
-    args: [participant.id, code, expiresAt],
-  });
-
-  if (draw?.is_test) {
-    console.log(`[TEST] OTP for ${participant.name} (${normalised}): ${code}`);
-    return res.json({ success: true, testCode: code });
-  }
-
-  try { await sendToParticipant(participant.id, normalised, otpMessage(code), 'otp'); }
-  catch { return res.status(500).json({ error: 'Could not send SMS. Please try again.' }); }
-
-  res.json({ success: true });
-});
-
-app.post('/api/otp/verify', async (req, res) => {
-  const { phone, code } = req.body;
-  if (!phone?.trim() || !code?.trim()) return res.status(400).json({ error: 'Phone and code required.' });
-  const normalised = phone.trim().replace(/\s+/g, '');
-
-  const { rows: pRows } = await db.execute({
-    sql: "SELECT * FROM participants WHERE phone = ? AND status = 'confirmed' ORDER BY joined_at DESC LIMIT 1",
-    args: [normalised],
-  });
-  if (!pRows.length) return res.status(401).json({ error: 'Invalid code.' });
-
-  const { rows: otpRows } = await db.execute({
-    sql: `SELECT * FROM otps WHERE participant_id = ? AND code = ? AND used_at IS NULL AND expires_at > ?
-          ORDER BY created_at DESC LIMIT 1`,
-    args: [pRows[0].id, code.trim(), new Date().toISOString()],
-  });
-  if (!otpRows.length) return res.status(401).json({ error: 'Invalid or expired code.' });
-
-  await db.execute({ sql: "UPDATE otps SET used_at = datetime('now') WHERE id = ?", args: [otpRows[0].id] });
-
-  res.cookie(COOKIE_NAME, pRows[0].token, {
-    maxAge: COOKIE_MAX_AGE,
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
-  });
-
-  res.json({ token: pRows[0].token });
-});
-
 // ── Owner login ────────────────────────────────────────────────────────────
 
 app.post('/api/owner/otp/request', async (req, res) => {
@@ -874,24 +808,6 @@ app.get('/api/my-draws', async (req, res) => {
 
   const draws = [...byId.values()].sort((a, b) => (b.createdAt > a.createdAt ? 1 : b.createdAt < a.createdAt ? -1 : 0));
   res.json({ phone, draws });
-});
-
-// ── Session check ──────────────────────────────────────────────────────────
-
-app.get('/api/me', async (req, res) => {
-  const token = req.cookies?.[COOKIE_NAME];
-  if (!token) return res.status(401).json({ error: 'No session.' });
-
-  const { rows } = await db.execute({ sql: 'SELECT * FROM participants WHERE token = ?', args: [token] });
-  if (!rows.length) return res.status(401).json({ error: 'Invalid session.' });
-
-  const p = rows[0];
-  if (p.token_expires_at && new Date(p.token_expires_at) < new Date()) {
-    res.clearCookie(COOKIE_NAME);
-    return res.status(401).json({ error: 'Session expired.' });
-  }
-
-  res.json({ token: p.token });
 });
 
 // ── SPA fallbacks ──────────────────────────────────────────────────────────
