@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express from 'express';
 import cookieParser from 'cookie-parser';
+import { randomInt } from 'crypto';
 import { join } from 'path';
 import { readFile } from 'fs/promises';
 import { db, tokenExpiry } from './db.js';
@@ -599,7 +600,7 @@ app.post('/api/owner/otp/request', async (req, res) => {
     return res.status(429).json({ error: 'Too many codes requested. Please wait a few minutes.' });
   }
 
-  const code = String(Math.floor(100000 + Math.random() * 900000));
+  const code = String(randomInt(100000, 1000000));
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
   await db.execute({
     sql: 'INSERT INTO owner_otps (phone, code, expires_at) VALUES (?, ?, ?)',
