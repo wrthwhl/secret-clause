@@ -14,7 +14,7 @@ const ADMIN = '+41700000000';
 
 beforeAll(initDb);
 beforeEach(async () => {
-  for (const t of ['sms_slots', 'sms_blocks', 'sms_log', 'owner_otps', 'owner_sessions', 'assignments', 'participants', 'draws']) {
+  for (const t of ['sms_slots', 'sms_blocks', 'join_issues', 'sms_log', 'owner_otps', 'owner_sessions', 'assignments', 'participants', 'draws']) {
     await db.execute(`DELETE FROM ${t}`);
   }
   vi.clearAllMocks();
@@ -176,6 +176,81 @@ describe("This isn't me", () => {
     await db.execute('DELETE FROM sms_slots');
     expect((await join(undefined, PHONE, await login(PHONE))).status).toBe(200);
     expect(await people()).toMatchObject([{ name: 'Me', status: 'confirmed' }]);
+  });
+});
+
+describe('stuck while joining', () => {
+  const issues = async () => (await request(app).get('/api/admin/admin')).body.joinIssues;
+  const stuck = async (phone = PHONE) => {
+    sendSms.mockRejectedValueOnce(new Error('boom'));
+    expect((await askCode(phone)).status).toBe(500);
+  };
+
+  it('lists a failed SMS once, outside the participants', async () => {
+    await round();
+    await stuck(); await stuck();
+    expect(await issues()).toMatchObject([{ name: 'Me', phone: PHONE, reason: 'sms' }]);
+    expect(await people()).toHaveLength(0);
+  });
+
+  it('lists used-up codes and the limit of the whole app, but not the short limit or an unentered code', async () => {
+    await round();
+    for (let i = 0; i < 4; i++) await askCode();
+    expect(await issues()).toHaveLength(0);
+    for (let i = 0; i < 10; i++) await db.execute("INSERT INTO sms_slots (event, phone) VALUES ('otp', '41791000001')");
+    await askCode();
+    expect(await issues()).toMatchObject([{ reason: 'codes' }]);
+    process.env.SMS_DAILY_LIMIT = '0';
+    try { await askCode('+41791000002'); } finally { delete process.env.SMS_DAILY_LIMIT; }
+    expect((await issues()).map(i => i.reason).sort()).toEqual(['codes', 'sms']);
+  });
+
+  it('leaves the list by joining, being invited or being removed', async () => {
+    await round();
+    await stuck();
+    await askCode();
+    expect((await join(await latestCode())).status).toBe(200);
+    expect(await issues()).toHaveLength(0);
+
+    await stuck('+41791000002');
+    expect((await add('Me', '+41791000002')).body.status).toBe('pending');
+    expect(await issues()).toHaveLength(0);
+
+    await stuck('+41791000003');
+    const [i] = await issues();
+    await request(app).delete(`/api/admin/wrong/join-issues/${i.id}`);
+    expect(await issues()).toHaveLength(1);
+    await request(app).delete(`/api/admin/admin/join-issues/${i.id}`);
+    expect(await issues()).toHaveLength(0);
+  });
+
+  it('belongs to one round: another organiser cannot remove it', async () => {
+    await round();
+    await stuck();
+    await db.execute("INSERT INTO draws (id, name, slug, admin_token, owner_name) VALUES (2, 'B', 'b', 'adminB', 'B')");
+    await request(app).delete(`/api/admin/adminB/join-issues/${(await issues())[0].id}`);
+    expect(await issues()).toHaveLength(1);
+  });
+
+  it('does not list people already in the round, and is deleted by the draw', async () => {
+    await round();
+    await add();
+    await stuck();
+    expect(await issues()).toHaveLength(0);
+    await stuck('+41791000009');
+    for (const n of [2, 3, 4]) {
+      await add(`P${n}`, `+4179100000${n}`);
+      await post('/api/r/slug/accept', {}, await openLink());
+    }
+    expect((await post('/api/admin/admin/draw')).status).toBe(200);
+    expect((await db.execute('SELECT * FROM join_issues')).rows).toHaveLength(0);
+  });
+
+  it('stops at 200 people', async () => {
+    await round();
+    for (let i = 0; i < 200; i++) await db.execute({ sql: "INSERT INTO join_issues (draw_id, phone, name, reason) VALUES (1, ?, 'X', 'sms')", args: [`p${i}`] });
+    await stuck();
+    expect(await issues()).toHaveLength(200);
   });
 });
 

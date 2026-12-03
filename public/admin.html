@@ -70,6 +70,10 @@
     .person-sub { display: flex; align-items: baseline; gap: 0.6rem; flex-wrap: wrap; }
     .person-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 0.4rem; flex-basis: 100%; }
     .person-actions .badge { white-space: nowrap; gap: 0.3rem; max-width: 80%; overflow: hidden; text-overflow: ellipsis; }
+    .issues { margin: 0.75rem 0; font-size: 0.85rem; }
+    .issues summary { cursor: pointer; color: var(--gold); }
+    .issues .hint { color: var(--muted); font-size: 0.78rem; }
+    .issues .person-item { margin-top: 0.4rem; }
     .info-btn { width: 1.5rem; height: 1.5rem; padding: 0; border: 1px solid var(--muted); border-radius: 50%; background: none; color: var(--muted); font: italic 600 0.8rem Georgia, serif; cursor: pointer; }
     .info-text { display: none; flex-basis: 100%; font-size: 0.78rem; color: var(--muted); }
     .info-btn[aria-expanded="true"] + .info-text { display: block; }
@@ -166,6 +170,38 @@
       </div>`;
   }
 
+  // One closed line, so it doesn't distract. Opens to the full list.
+  function renderIssues(data) {
+    if (!data.joinIssues?.length) return '';
+    return `
+      <details class="issues">
+        <summary>${t('admin_issues_title')} (${data.joinIssues.length})</summary>
+        <p class="hint">${t('admin_issues_hint')}</p>
+        ${data.joinIssues.map(i => `
+          <div class="person-item">
+            <div class="person-main">
+              <span class="person-name">${esc(i.name)}</span>
+              <span class="person-sub"><span class="person-phone">${esc(formatPhone(i.phone))}</span></span>
+              <span class="hint">${t(`admin_issue_${i.reason}`)} · ${esc(relativeTime(new Date(i.created_at.replace(' ', 'T') + 'Z')))}</span>
+            </div>
+            <button class="btn btn-ghost btn-small" data-issue-invite="${i.id}">${t('admin_invite_btn')}</button>
+            <button class="icon-btn" data-issue-remove="${i.id}" aria-label="${th('admin_remove_label', { name: i.name })}" title="${th('admin_remove_label', { name: i.name })}">${icon('x')}</button>
+          </div>`).join('')}
+      </details>`;
+  }
+
+  async function removeIssue(id) {
+    try {
+      const r = await fetch(`/api/admin/${token}/join-issues/${id}`, { method: 'DELETE' });
+      if (!r.ok) throw new Error((await r.json()).error);
+      await load();
+      const list = document.querySelector('.issues');
+      if (list) list.open = true;
+    } catch (err) {
+      flash('error', err.message);
+    }
+  }
+
   function render(data) {
     renderTopLinks(data);
     const card = document.getElementById('mainCard');
@@ -224,6 +260,8 @@
               </div>
               ${p.smsLog?.length ? `<div class="sms-history" id="sms-${p.id}" hidden>${p.smsLog.slice().reverse().map(renderSmsEntry).join('')}</div>` : ''}`).join('')}
       </div>
+
+      ${renderIssues(data)}
 
       ${!drawn ? `
         <div class="add-row">
@@ -290,6 +328,14 @@
     if (info) return info.setAttribute('aria-expanded', String(info.getAttribute('aria-expanded') !== 'true'));
     const resend = e.target.closest('[data-resend-id]');
     if (resend) return resendInvite(resend.dataset.resendId, resend.dataset.resendName);
+    const invite = e.target.closest('[data-issue-invite]');
+    if (invite) {
+      const i = drawData.joinIssues.find(x => String(x.id) === invite.dataset.issueInvite);
+      invite.disabled = true;
+      return inviteParticipant(i.name, i.phone).finally(() => { invite.disabled = false; });
+    }
+    const issue = e.target.closest('[data-issue-remove]');
+    if (issue) return removeIssue(issue.dataset.issueRemove);
     const del = e.target.closest('[data-delete-id]');
     if (del) return deleteParticipant(del.dataset.deleteId, del.dataset.deleteName);
     const notify = e.target.closest('[data-notify-id]');
@@ -406,7 +452,10 @@
     if (!name || !phone) return flash('error', t('admin_name_phone_req'));
     const invalid = await phoneError(phone);
     if (invalid) return flash('error', invalid);
+    await inviteParticipant(name, phone);
+  }
 
+  async function inviteParticipant(name, phone) {
     try {
       const r = await fetch(`/api/admin/${token}/participants`, {
         method: 'POST',

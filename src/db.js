@@ -75,6 +75,17 @@ export async function initDb() {
       PRIMARY KEY (draw_id, phone)
     );
 
+    -- People who tried to join by link but got stuck. Their numbers are not confirmed. Deleted once the round is drawn.
+    CREATE TABLE IF NOT EXISTS join_issues (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      draw_id    INTEGER NOT NULL REFERENCES draws(id),
+      phone      TEXT NOT NULL,
+      name       TEXT NOT NULL,
+      reason     TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE (draw_id, phone)
+    );
+
     -- One row per SMS of the last 24 hours, for the limits in sms-limits.js.
     CREATE TABLE IF NOT EXISTS sms_slots (
       id         INTEGER PRIMARY KEY AUTOINCREMENT,

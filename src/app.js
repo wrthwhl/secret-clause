@@ -186,6 +186,8 @@ async function runDraw(draw, { auto = false } = {}) {
   stmts.push({ sql: `UPDATE draws SET drawn_at = datetime('now') WHERE id = ? AND ${open}`, args: [draw.id, draw.id] });
   const saved = await db.batch(stmts, 'write');
   if (!saved[saved.length - 1].rowsAffected) return { status: 409, error: 'Draw already completed.' };
+  await db.execute({ sql: 'DELETE FROM join_issues WHERE draw_id = ?', args: [draw.id] })
+    .catch(err => console.error('join_issues error:', err.message)); // the draw is saved, so its SMS must still go out
 
   const participantMap = Object.fromEntries(participants.map(p => [p.id, p]));
   const errors = [];
@@ -279,6 +281,10 @@ app.get('/api/admin/:token', async (req, res) => {
     smsLogByParticipant[row.participant_id].push({ event: row.event, status: row.status, error: row.error, sent_at: row.sent_at });
   }
 
+  const { rows: joinIssues } = await db.execute({
+    sql: 'SELECT id, name, phone, reason, created_at FROM join_issues WHERE draw_id = ? ORDER BY created_at DESC, id DESC', args: [draw.id],
+  });
+
   const sessionPhone = await getSessionPhone(req);
   const mine = sessionPhone && draw.drawn_at
     ? participants.find(p => p.phone === sessionPhone && p.status === 'confirmed')
@@ -312,6 +318,7 @@ app.get('/api/admin/:token', async (req, res) => {
     drawnAt: draw.drawn_at,
     inviteUrl: `${BASE_URL}/join/${draw.slug}`,
     participants: participants.map(p => ({ id: p.id, name: p.name, phone: p.phone, status: p.status, joined_at: p.joined_at, smsLog: smsLogByParticipant[p.id] || [] })),
+    joinIssues: draw.drawn_at ? [] : joinIssues.map(i => ({ ...i })),
     testLog: testResults,
     loggedIn: !!sessionPhone,
     myViewUrl: mine ? roundUrl(draw.slug) : null,
@@ -340,6 +347,7 @@ app.post('/api/admin/:token/participants', async (req, res) => {
     if (existing.length) return res.status(409).json({ error: 'This phone number is already registered.' });
   }
 
+  await clearJoinIssue(draw.id, normalised);
   const participantToken = nanoid(32);
   const expiry = tokenExpiry();
 
@@ -385,6 +393,13 @@ app.delete('/api/admin/:token/participants/:id', async (req, res) => {
     { sql: 'DELETE FROM participants WHERE id = ? AND draw_id = ?', args: [req.params.id, draw.id] },
   ], 'write');
   // Never auto-draws, even if this was the last pending person: only a new confirmation does.
+  res.json({ success: true });
+});
+
+app.delete('/api/admin/:token/join-issues/:id', async (req, res) => {
+  const { rows } = await db.execute({ sql: 'SELECT id FROM draws WHERE admin_token = ?', args: [req.params.token] });
+  if (!rows.length) return res.status(404).json({ error: 'Draw not found.' });
+  await db.execute({ sql: 'DELETE FROM join_issues WHERE id = ? AND draw_id = ?', args: [req.params.id, rows[0].id] });
   res.json({ success: true });
 });
 
@@ -551,13 +566,34 @@ async function joinChecks(req, res) {
   return { draw, name: name.trim(), phone: normalised, existing, needsCode };
 }
 
+// Shows the organiser who got stuck. The cap only stops abuse. People already in the round are on its list anyway.
+const MAX_JOIN_ISSUES = 200;
+async function noteJoinIssue({ draw, name, phone, existing }, reason) {
+  if (existing) return;
+  try {
+    await db.execute({
+      sql: `INSERT INTO join_issues (draw_id, phone, name, reason) SELECT ?, ?, ?, ?
+            WHERE EXISTS (SELECT 1 FROM draws WHERE id = ? AND drawn_at IS NULL)
+              AND (SELECT COUNT(*) FROM join_issues WHERE draw_id = ? AND phone <> ?) < ?
+            ON CONFLICT (draw_id, phone) DO UPDATE SET name = excluded.name, reason = excluded.reason, created_at = datetime('now')`,
+      args: [draw.id, phone, name.slice(0, 40), reason, draw.id, draw.id, phone, MAX_JOIN_ISSUES],
+    });
+  } catch (err) {
+    console.error('join_issues error:', err.message);
+  }
+}
+
+// They are in the round now, so no longer stuck.
+const clearJoinIssue = (drawId, phone) => db.execute({ sql: 'DELETE FROM join_issues WHERE draw_id = ? AND phone = ?', args: [drawId, phone] });
+
 app.post('/api/draws/:slug/join/code', async (req, res) => {
   const j = await joinChecks(req, res);
   if (!j) return;
   if (!j.needsCode) return res.json({ success: true, needsCode: false });
   // Someone with this phone asked not to be texted about this round.
   if (await isBlocked(j.draw.id, j.phone)) return res.status(429).json({ error: 'Could not send SMS.' });
-  if (await sendCode(req, res, j.phone)) res.json({ success: true, needsCode: true });
+  const onStuck = (reason) => noteJoinIssue(j, reason);
+  if (await sendCode(req, res, j.phone, onStuck)) res.json({ success: true, needsCode: true });
 });
 
 app.post('/api/draws/:slug/join', async (req, res) => {
@@ -590,6 +626,7 @@ app.post('/api/draws/:slug/join', async (req, res) => {
     });
   }
   if (!saved.rowsAffected) return res.status(409).json({ error: 'This phone number is already registered.' });
+  await clearJoinIssue(draw.id, phone);
   res.json({ success: true });
 });
 
@@ -678,12 +715,13 @@ async function noteCodeLimit(phone) {
 }
 
 // Texts a code that proves the phone is theirs. Answers the request itself if that fails.
-async function sendCode(req, res, normalised) {
+async function sendCode(req, res, normalised, onStuck = async () => {}) {
   try {
     await takeSmsSlot('otp', { phone: normalised, ip: clientIp(req) });
   } catch (err) {
     if (!(err instanceof SmsLimitError)) throw err;
     if (err.codes) await noteCodeLimit(normalised);
+    if (err.daily) await onStuck(err.codes ? 'codes' : 'sms');
     res.status(429).json(err.daily
       ? { error: 'Too many codes requested. Please try again tomorrow.', code: 'codes_daily' }
       : { error: 'Too many codes requested. Please wait a few minutes.' });
@@ -709,6 +747,7 @@ async function sendCode(req, res, normalised) {
     console.error('SMS error:', err.code ?? '', err.message);
     const reason = `${err.code ? `${err.code}: ` : ''}${err.message || 'Unknown error'}`.slice(0, 300);
     for (const id of logIds) await logSms(id, 'otp', 'failed', reason);
+    await onStuck('sms');
     res.status(500).json({ error: 'Could not send SMS. Please try again.' });
     return false;
   }
