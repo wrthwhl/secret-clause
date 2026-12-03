@@ -1181,14 +1181,16 @@ describe('Link previews', () => {
     const round = (await request(app).get(`/draws/${slug}`)).text;
     expect(meta(round, 'og:title')).toBe('Wichtelrunde „Familie &quot;2026&quot; &lt;3“ 🎁');
     expect(round).toContain('<title>Wichtelrunde „Familie &quot;2026&quot; &lt;3“ 🎁 · Secret Clause</title>');
-    expect(meta(round, 'og:image')).toBe(previewImage(slug));
-    expect(meta(join, 'og:image')).toBe(previewImage(slug));
+    expect(meta(round, 'og:image')).toMatch(/\/og\/[134]\.jpg$/);
+    expect(meta(join, 'og:image')).toMatch(/\/og\/[25]\.jpg$/);
   });
 
-  it('a round keeps one preview image, and rounds spread over all five', () => {
-    expect(previewImage('abc123xy')).toBe(previewImage('abc123xy'));
-    const images = new Set(Array.from({ length: 50 }, (_, i) => previewImage(`round${i}`)));
-    expect([...images].map(u => u.match(/\/og\/(\d)\.jpg$/)[1]).sort()).toEqual(['1', '2', '3', '4', '5']);
+  it('a round keeps one image per kind of link, and rounds spread over all that fit', () => {
+    for (const [file, fitting] of [['join.html', ['2', '5']], ['round.html', ['1', '3', '4']]]) {
+      expect(previewImage('abc123xy', file)).toBe(previewImage('abc123xy', file));
+      const images = new Set(Array.from({ length: 50 }, (_, i) => previewImage(`round${i}`, file)));
+      expect([...images].map(u => u.match(/\/og\/(\d)\.jpg$/)[1]).sort()).toEqual(fitting);
+    }
   });
 
   it('unknown rounds get the generic preview', async () => {

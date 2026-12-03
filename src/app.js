@@ -1073,10 +1073,11 @@ const query = (req) => (req.originalUrl.includes('?') ? req.originalUrl.slice(re
 
 // ── Link previews ──────────────────────────────────────────────────────────
 // WhatsApp, iMessage and co. don't run JS, so the round and invite pages are served with their
-// preview tags filled in: the round's name and organiser, and one of five preview images. A round
-// always gets the same image, since apps cache a link's preview the first time they see it.
+// preview tags filled in: the round's name and organiser, and a preview image. Each kind of
+// link to a round always gets the same image, since apps cache a link's preview the first time they see it.
 
-const PREVIEW_IMAGES = 5;
+// Joining shows Santa behind the gift, a round Santa with sunglasses.
+const PREVIEW_IMAGES = { 'join.html': [2, 5], 'round.html': [1, 3, 4] };
 const templates = new Map();
 
 async function pageTemplate(file) {
@@ -1095,10 +1096,11 @@ async function pageTemplate(file) {
 
 const attr = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-export function previewImage(slug) {
+export function previewImage(slug, file) {
+  const images = PREVIEW_IMAGES[file];
   let h = 0;
   for (const c of slug) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return `${BASE_URL}/og/${(h % PREVIEW_IMAGES) + 1}.jpg`;
+  return `${BASE_URL}/og/${images[h % images.length]}.jpg`;
 }
 
 function withPreview(html, { title, description, image }) {
@@ -1128,7 +1130,7 @@ const roundPage = (file) => async (req, res) => {
     html = await pageTemplate(file);
     const draw = file === 'join.html' ? await drawByJoinLink(req.params.slug)
       : (await db.execute({ sql: 'SELECT name, owner_name, slug FROM draws WHERE slug = ?', args: [req.params.slug] })).rows[0];
-    if (draw?.owner_name) html = withPreview(html, { ...previews[file](draw), image: previewImage(draw.slug) });
+    if (draw?.owner_name) html = withPreview(html, { ...previews[file](draw), image: previewImage(draw.slug, file) });
   } catch (err) {
     console.error('preview error:', err.message);
     if (!html) return page(file)(req, res);
