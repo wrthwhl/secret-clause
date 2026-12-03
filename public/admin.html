@@ -561,8 +561,26 @@
             <button class="icon-btn" data-link-stop="${l.id}" aria-label="${th('admin_link_stop', { name: linkName(l) })}" title="${th('admin_link_stop', { name: linkName(l) })}">${icon('x')}</button>
           </div>`).join('')}
         ${links.length > 1 ? `<p style="margin-top:0.5rem"><button class="text-btn" data-links-stop>${t('admin_links_stop_all')}</button></p>` : ''}
-      </details>` : ''}`;
+      </details>` : ''}
+      ${renderCards()}`;
   }
+
+  // Pictures to post. Their texts are German, so only the German page has them.
+  function renderCards() {
+    if (getLang() !== 'de') return '';
+    return `
+      <details class="cards">
+        <summary>${t('admin_cards')}</summary>
+        <div class="card-grid">
+          ${[1, 2, 3, 4, 5].map(n => `
+            <a href="/og/${n}.jpg" download="secret-clause-${n}.jpg">
+              <img src="/og/${n}.jpg" alt="${esc(CARD_TEXTS[n - 1])}" width="1200" height="630" loading="lazy">
+              <span>${t('admin_cards_download')}</span>
+            </a>`).join('')}
+        </div>
+      </details>`;
+  }
+  const CARD_TEXTS = ['Zettel ziehen war gestern.', 'So geht Wichteln.', 'Ohne Zettel, ohne Hut.', 'Kein Papier. Kein Schummeln. Kein Verplappern.', 'Wichteln ohne Zettelchaos.'];
 
   function linkError(text) {
     const msg = document.getElementById('linkMsg');

@@ -9,12 +9,13 @@
         <p class="reveal-label" style="margin-top:0.75rem">${th('view_giving_to', { name: me })}</p>
         <button class="reveal-santa" id="revealBtn">
           <span class="reveal-stage">
-            <img class="reveal-hiding" src="/santa-hiding.webp" alt="" width="633" height="720">
-            <img class="reveal-lowered" src="/santa-lowered.webp" alt="" width="633" height="720">
+            <img src="/santa-lowered.webp" alt="" width="633" height="720">
+            <span class="reveal-wrap"><img src="/santa-wrap.webp" alt="" width="414" height="110"></span>
+            <img class="reveal-lid" src="/santa-lid.webp" alt="" width="414" height="62">
           </span>
           <span class="reveal-tap">${t(touch ? 'view_tap' : 'view_click')}</span>
         </button>
-        <div aria-live="polite" id="revealed"></div>
+        <div class="reveal-result" aria-live="polite" id="revealed"></div>
       </div>
       ${others ? `
         <div class="divider"></div>
@@ -26,13 +27,17 @@
         </div>` : ''}
     `;
     const btn = card.querySelector('#revealBtn');
+    const stage = card.querySelector('.reveal-stage');
+    // Shown only when complete, so Santa never appears with the gift half drawn.
+    Promise.allSettled([...stage.children].map(el => (el.matches('img') ? el : el.firstElementChild).decode()))
+      .then(() => stage.classList.add('ready'));
     btn.onclick = () => {
       btn.disabled = true;
       btn.classList.add('open');
       // The name is added only now, so nothing on the page gives it away before.
       card.querySelector('#revealed').innerHTML = `
         <div class="reveal-name">${esc(receiver)}</div>
-        <p class="reveal-label" style="margin-top:0.5rem">${t('view_keep_secret')}</p>`;
+        <p class="reveal-label">${t('view_keep_secret')}</p>`;
     };
   };
 })();

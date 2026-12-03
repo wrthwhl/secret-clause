@@ -225,15 +225,38 @@ dialog.ask::backdrop { background: rgb(0 0 0 / 0.55); }
 .reveal-santa { display: block; width: 100%; padding: 0; margin-top: 1rem; background: none; border: none; font: inherit; color: var(--fg); cursor: pointer; border-radius: 10px; }
 .reveal-santa:focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; }
 .reveal-santa:disabled { cursor: default; }
-.reveal-stage { display: block; position: relative; width: min(15rem, 75%); margin: 0 auto; }
-.reveal-stage img { display: block; width: 100%; height: auto; transition: opacity 0.45s ease; }
-.reveal-lowered { position: absolute; inset: 0; opacity: 0; }
-.reveal-santa.open .reveal-lowered { opacity: 1; }
-.reveal-santa.open .reveal-hiding { opacity: 0; transition-delay: 0.3s; }
-.reveal-tap { display: block; margin-top: 1rem; color: var(--gold); font-weight: 500; }
-.reveal-santa.open .reveal-tap { display: none; }
-#revealed .reveal-name { animation: reveal-name 0.5s ease 0.25s backwards; overflow-wrap: anywhere; }
-@keyframes reveal-name { from { opacity: 0; transform: translateY(-0.6rem); } }
+.reveal-stage { display: block; position: relative; width: min(15rem, 75%); margin: 0 auto; overflow: hidden; opacity: 0; transition: opacity 0.3s; }
+.reveal-stage.ready { opacity: 1; }
+.reveal-stage img { display: block; width: 100%; height: auto; }
+/* The lid slides down 100 of the picture's 720 pixels; the wrapping paper below it goes in behind.
+   Both move by transform only, which browsers animate smoothly. */
+.reveal-lid, .reveal-wrap { position: absolute; left: calc(110 / 633 * 100%); width: calc(414 / 633 * 100%) !important; }
+.reveal-lid { top: calc(230 / 720 * 100%); transition: transform 0.9s var(--lower); }
+.reveal-wrap { top: calc(288 / 720 * 100%); overflow: hidden; transition: transform 0.9s var(--lower); }
+.reveal-wrap img { transition: transform 0.9s var(--lower); }
+.reveal-santa { --lower: cubic-bezier(0.45, 0, 0.15, 1); }
+.reveal-santa.open .reveal-lid { transform: translateY(calc(100 / 62 * 100%)); }
+.reveal-santa.open .reveal-wrap { transform: translateY(calc(100 / 110 * 100%)); }
+.reveal-santa.open .reveal-wrap img { transform: translateY(calc(-100 / 110 * 100%)); }
+.reveal-santa:not(:disabled):hover .reveal-lid { transform: translateY(6%); }
+.reveal-santa:not(:disabled):hover .reveal-wrap { transform: translateY(3.4%); }
+.reveal-santa:not(:disabled):hover .reveal-wrap img { transform: translateY(-3.4%); }
+/* The hint and the name share one place, so the page doesn't jump. */
+.reveal-tap { display: block; height: 2rem; margin-top: 1rem; color: var(--gold); font-weight: 500; transition: opacity 0.25s; }
+.reveal-santa.open .reveal-tap { opacity: 0; }
+.reveal-result { min-height: 5.5rem; margin-top: -2rem; }
+.reveal-result .reveal-name { margin-top: 0; overflow-wrap: anywhere; }
+.reveal-result > * { animation: reveal-name 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) 0.65s backwards; }
+.reveal-result > * + * { animation-delay: 0.85s; }
+@keyframes reveal-name { from { opacity: 0; transform: translateY(0.8rem); } }
 
 .santa-pic { display: block; width: auto; height: 11rem; margin: 0 auto 1rem; }
 .page:has(.santa-pic) .pine { display: none; } /* one Santa is enough */
+
+/* Pictures to download */
+.cards { margin-top: 0.75rem; }
+.cards summary { color: var(--gold); font-size: 0.85rem; cursor: pointer; }
+.card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: 0.75rem; margin-top: 0.6rem; }
+.card-grid a { color: var(--muted); font-size: 0.8rem; text-align: center; }
+.card-grid a:hover { color: var(--fg); }
+.card-grid img { display: block; width: 100%; height: auto; border-radius: 6px; margin-bottom: 0.25rem; }
