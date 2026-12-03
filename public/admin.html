@@ -228,7 +228,7 @@
       ${data.isTest ? `<div class="test-banner">${icon('flask')} ${t('admin_test_banner')}</div>` : ''}
       ${renderAlert(data, drawn)}
 
-      ${!isStrict && !drawn ? linkBox('inviteUrl', t('admin_invite_link_label'), data.inviteUrl) + '<div class="divider"></div>' : ''}
+      ${!isStrict && !drawn ? linkBox('inviteUrl', t('admin_invite_link_label'), data.inviteUrl, linkValidity(data)) + '<div class="divider"></div>' : ''}
 
       <div style="margin:1rem 0 0.5rem;display:flex;align-items:center;justify-content:space-between">
         <span style="font-size:0.9rem;font-weight:500">
@@ -503,6 +503,28 @@
       msg.textContent = err.message;
       btn.disabled = false;
       btn.innerHTML = drawData?.isTest ? t('admin_draw_test') : t('admin_draw_sms');
+    }
+  }
+
+  function linkValidity(data) {
+    const until = new Date(data.inviteExpiresAt);
+    const date = until.toLocaleString(getLang(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    const expired = until < new Date();
+    return `<span style="display:flex;justify-content:space-between;gap:0.75rem">
+      <span ${expired ? 'style="color:var(--red)"' : ''}>${expired ? icon('alert') : ''} ${th('admin_link_until', { date })}</span>
+      <button class="text-btn" onclick="newLink(this)">${t('admin_new_link')}</button></span>`;
+  }
+
+  async function newLink(btn) {
+    if (!confirm(t('admin_new_link_confirm'))) return;
+    btn.disabled = true;
+    try {
+      const r = await fetch(`/api/admin/${token}/join-link`, { method: 'POST' });
+      if (!r.ok) throw new Error((await r.json()).error);
+      await load();
+    } catch (err) {
+      btn.disabled = false;
+      flash('error', err.message);
     }
   }
 

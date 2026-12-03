@@ -21,7 +21,7 @@ beforeEach(async () => {
 });
 
 const round = ({ mode = 'relaxed', test = 0, auto = 0 } = {}) => db.execute({
-  sql: "INSERT INTO draws (id, name, slug, admin_token, owner_name, invite_mode, is_test, auto_draw) VALUES (1, 'R', 'slug', 'admin', 'O', ?, ?, ?)",
+  sql: "INSERT INTO draws (id, name, slug, admin_token, owner_name, invite_mode, is_test, auto_draw, join_code, join_expires_at) VALUES (1, 'R', 'slug', 'admin', 'O', ?, ?, ?, 'slug', '2099-01-01T00:00:00Z')",
   args: [mode, test, auto],
 });
 const post = (path, body, cookie) => {
@@ -176,6 +176,78 @@ describe("This isn't me", () => {
     await db.execute('DELETE FROM sms_slots');
     expect((await join(undefined, PHONE, await login(PHONE))).status).toBe(200);
     expect(await people()).toMatchObject([{ name: 'Me', status: 'confirmed' }]);
+  });
+});
+
+describe('join link', () => {
+  const create = async (inviteMode) => (await post('/api/draws', { name: 'L', ownerName: 'O', inviteMode }, await login(ADMIN))).body;
+  const key = (url) => url.split('/').pop();
+  const open = (k) => request(app).get(`/api/draws/${k}`);
+  const admin = async (tok) => (await request(app).get(`/api/admin/${tok}`)).body;
+
+  it('has its own code, works for a day and leads to the round', async () => {
+    const { inviteUrl, adminToken } = await create('relaxed');
+    const { slug, inviteExpiresAt, inviteUrl: shown } = await admin(adminToken);
+    expect(shown).toBe(inviteUrl);
+    expect(key(inviteUrl)).not.toBe(slug);
+    const hours = (new Date(inviteExpiresAt) - Date.now()) / 3600000;
+    expect(hours).toBeGreaterThan(23.9);
+    expect(hours).toBeLessThanOrEqual(24);
+    expect((await open(key(inviteUrl))).body.slug).toBe(slug);
+  });
+
+  it("the round's permanent address does not let anyone join or see who is in", async () => {
+    const { adminToken } = await create('relaxed');
+    const { slug } = await admin(adminToken);
+    expect((await open(slug)).body.code).toBe('link_expired');
+    expect((await open(`${slug}/participants`)).status).toBe(404);
+    expect((await post(`/api/draws/${slug}/join/code`, { name: 'Me', phone: PHONE })).status).toBe(404);
+    expect((await post(`/api/draws/${slug}/join`, { name: 'Me', phone: PHONE }, await login(PHONE))).status).toBe(404);
+  });
+
+  it('an expired link stops everything, but a code just received still works for 15 minutes', async () => {
+    await round();
+    await askCode();
+    const expire = (min) => db.execute({ sql: 'UPDATE draws SET join_expires_at = ?', args: [new Date(Date.now() - min * 60000).toISOString()] });
+    await expire(1);
+    expect((await open('slug')).body.code).toBe('link_expired');
+    expect((await request(app).get('/join/slug')).text).not.toContain('Wichtelrunde „R“');
+    expect((await askCode('+41791000002')).status).toBe(404);
+    await expire(16);
+    expect((await join(await latestCode())).status).toBe(404);
+    await expire(5);
+    expect((await join(await latestCode())).status).toBe(200);
+  });
+
+  it('a new link replaces the old one at once; people already in stay', async () => {
+    await round();
+    await askCode();
+    expect((await join(await latestCode())).status).toBe(200);
+    const r = await post('/api/admin/admin/join-link');
+    expect((await open('slug')).status).toBe(404);
+    expect((await askCode('+41791000002')).status).toBe(404);
+    expect((await open(key(r.body.inviteUrl))).status).toBe(200);
+    expect(await people()).toHaveLength(1);
+  });
+
+  it('can be replaced only by the organiser, before the draw, in a join-by-link round', async () => {
+    const strict = await create('strict');
+    expect((await post(`/api/admin/${strict.adminToken}/join-link`)).status).toBe(404);
+    expect((await post('/api/admin/wrong/join-link')).status).toBe(404);
+    await round();
+    await db.execute("UPDATE draws SET drawn_at = datetime('now') WHERE id = 1");
+    expect((await post('/api/admin/admin/join-link')).status).toBe(404);
+  });
+
+  it('old links: drawn and invite-only rounds keep their address, open ones get one more day', async () => {
+    await db.execute(`INSERT INTO draws (name, slug, admin_token, owner_name, invite_mode, drawn_at) VALUES
+      ('A', 'openold', 'a', 'O', 'relaxed', NULL), ('B', 'drawnold', 'b', 'O', 'relaxed', '2026-12-01'), ('C', 'strictold', 'c', 'O', 'strict', NULL)`);
+    expect((await open('openold')).status).toBe(404);
+    for (let i = 0; i < 2; i++) await initDb();
+    for (const k of ['openold', 'drawnold', 'strictold']) expect((await open(k)).status).toBe(200);
+    await db.execute("UPDATE draws SET join_expires_at = '2026-01-01T00:00:00Z' WHERE slug = 'openold'");
+    await initDb(); // a restart must not bring an expired link back
+    expect((await open('openold')).status).toBe(404);
   });
 });
 

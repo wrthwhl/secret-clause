@@ -128,6 +128,13 @@ export async function initDb() {
     `ALTER TABLE owner_sessions ADD COLUMN participant_id INTEGER DEFAULT NULL`,
     // Invite-only rounds: draw by itself once everyone has confirmed (opt-in).
     `ALTER TABLE draws ADD COLUMN auto_draw INTEGER NOT NULL DEFAULT 0`,
+    // Join link of a join-by-link round: its own code, which expires and can be replaced.
+    `ALTER TABLE draws ADD COLUMN join_code TEXT DEFAULT NULL`,
+    `ALTER TABLE draws ADD COLUMN join_expires_at TEXT DEFAULT NULL`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS draws_join_code ON draws (join_code)`,
+    // Links from before that used the slug. They get one more day.
+    `UPDATE draws SET join_code = slug, join_expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+1 day')
+     WHERE join_code IS NULL AND invite_mode <> 'strict' AND drawn_at IS NULL`,
   ];
   for (const sql of migrations) {
     try { await db.execute(sql); } catch {}

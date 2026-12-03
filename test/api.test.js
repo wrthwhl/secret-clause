@@ -216,7 +216,7 @@ describe('Relaxed mode: self-join', () => {
     const draw = await getAdminDraw(adminToken);
 
     const r = await request(app)
-      .post(`/api/draws/${draw.slug}/join`)
+      .post(`/api/draws/${draw.inviteUrl.split('/').pop()}/join`)
       .set('Cookie', await organiserCookie('+41791000002'))
       .send({ name: 'Bob', phone: '+41791000002' });
     expect(r.status).toBe(200);
@@ -235,7 +235,7 @@ describe('Relaxed mode: self-join', () => {
     await triggerDraw(adminToken);
 
     const r = await request(app)
-      .post(`/api/draws/${draw.slug}/join`)
+      .post(`/api/draws/${draw.inviteUrl.split('/').pop()}/join`)
       .send({ name: 'Late', phone: '+41791000099' });
     expect(r.status).toBe(409);
   });
@@ -539,7 +539,7 @@ describe('POST /api/draws/:slug/check-invite', () => {
     const draw = await getAdminDraw(adminToken);
 
     const r = await request(app)
-      .post(`/api/draws/${draw.slug}/check-invite`)
+      .post(`/api/draws/${draw.inviteUrl.split('/').pop()}/check-invite`)
       .send({ phone: '+41791000001' });
     expect(r.status).toBe(400);
   });
@@ -1166,10 +1166,10 @@ describe('Link previews', () => {
   const meta = (html, prop) => html.match(new RegExp(`property="${prop}" content="([^"]*)"`))[1];
 
   it('invite and round pages name the round and organiser in their preview tags', async () => {
-    const { inviteUrl } = await createDraw({ name: 'Familie "2026" <3', ownerName: 'Marco' });
-    const slug = inviteUrl.split('/').pop();
+    const { inviteUrl, adminToken } = await createDraw({ name: 'Familie "2026" <3', ownerName: 'Marco' });
+    const { slug } = await getAdminDraw(adminToken);
 
-    const join = (await request(app).get(`/join/${slug}`)).text;
+    const join = (await request(app).get(`/join/${inviteUrl.split('/').pop()}`)).text;
     expect(meta(join, 'og:title')).toBe('Marco lädt dich zum Wichteln ein 🎄');
     expect(meta(join, 'og:description')).toContain('„Familie &quot;2026&quot; &lt;3“');
 
@@ -1248,7 +1248,7 @@ describe('Round sign-in links', () => {
     const { slug, token } = linkFromSms();
     const b = await createDraw({ name: 'Other' });
     await addViaAdmin(b.adminToken, 'Anna', '+41791000001');
-    const otherSlug = b.inviteUrl.split('/').pop();
+    const otherSlug = (await getAdminDraw(b.adminToken)).slug;
 
     const { cookie } = await exchange(slug, token);
     expect((await request(app).get('/api/my-draws').set('Cookie', cookie)).status).toBe(401);
@@ -1276,7 +1276,7 @@ describe('Round sign-in links', () => {
     await addViaAdmin(a.adminToken, 'Anna', '+41791000001');
     const { slug, token } = linkFromSms();
     const b = await createDraw({ name: 'Other' });
-    const otherSlug = b.inviteUrl.split('/').pop();
+    const otherSlug = (await getAdminDraw(b.adminToken)).slug;
 
     expect((await exchange(slug, 'x'.repeat(32))).r.status).toBe(404);
     expect((await exchange(otherSlug, token)).r.status).toBe(404);
@@ -1285,8 +1285,8 @@ describe('Round sign-in links', () => {
   });
 
   it('organisers get admin access by round through their full login only', async () => {
-    const { adminToken, inviteUrl } = await createDraw();
-    const slug = inviteUrl.split('/').pop();
+    const { adminToken } = await createDraw();
+    const { slug } = await getAdminDraw(adminToken);
     const owner = await request(app).get(`/api/r/${slug}/admin`).set('Cookie', await organiserCookie());
     expect(owner.body.adminToken).toBe(adminToken);
 
@@ -1373,12 +1373,13 @@ describe('Auto-draw', () => {
 
   it('does not exist for open-link rounds', async () => {
     const { adminToken } = await createDraw({ inviteMode: 'relaxed', autoDraw: true });
-    const { slug, autoDraw } = await getAdminDraw(adminToken);
+    const { autoDraw } = await getAdminDraw(adminToken);
     expect(autoDraw).toBe(false);
     expect((await toggle(adminToken, true)).status).toBe(400);
     for (let i = 1; i <= 3; i++) {
-      await request(app).post(`/api/draws/${slug}/join`).send({ name: `P${i}`, phone: `+4179100000${i}` });
+      await addViaAdmin(adminToken, `P${i}`, `+4179100000${i}`);
     }
+    sendSms.mockClear(); // the invitations
     await expectNotDrawn(adminToken);
   });
 

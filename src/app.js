@@ -138,6 +138,26 @@ async function startSession(res, phone, participantId = null) {
 
 // Page addresses: /draws (your list), /draws/<slug> (your side of a round), /draws/<slug>/admin (managing it).
 const roundUrl = (slug) => `${BASE_URL}/draws/${slug}`;
+// A join link works for a day; the organiser can replace it at any time.
+const JOIN_LINK_MS = 24 * 60 * 60 * 1000;
+const newJoinLink = () => ({ code: nanoid(12), expiresAt: new Date(Date.now() + JOIN_LINK_MS).toISOString() });
+const joinUrl = (draw) => `${BASE_URL}/join/${draw.join_code ?? draw.slug}`;
+
+// The round behind a join link, or null if the link is unknown, replaced or expired. Invite-only and drawn rounds
+// can't be joined, so their permanent address works too: it only leads to "resend my invitation" or "already drawn".
+async function drawByJoinLink(key, graceMs = 0) {
+  const { rows } = await db.execute({
+    sql: `SELECT * FROM draws WHERE join_code = ? OR (slug = ? AND (invite_mode = 'strict' OR drawn_at IS NOT NULL))
+          ORDER BY join_code = ? DESC LIMIT 1`,
+    args: [key, key, key],
+  });
+  const draw = rows[0];
+  if (!draw) return null;
+  if (draw.invite_mode === 'strict' || draw.drawn_at) return draw;
+  return new Date(draw.join_expires_at).getTime() + graceMs > Date.now() ? draw : null;
+}
+const linkExpired = (res) => res.status(404).json({ error: 'This link is no longer valid.', code: 'link_expired' });
+
 const adminUrl = (slug) => `${BASE_URL}/draws/${slug}/admin`;
 
 // Sign-in link sent by SMS. /r/ is a short alias of /draws/ (SMS with emoji allow only 70 chars per segment).
@@ -250,14 +270,16 @@ app.post('/api/draws', async (req, res) => {
   const slug = nanoid(8).toLowerCase();
   const adminToken = nanoid(32);
   const mode = inviteMode === 'strict' ? 'strict' : 'relaxed';
+  const link = mode === 'strict' ? { code: null, expiresAt: null } : newJoinLink();
   await db.execute({
-    sql: 'INSERT INTO draws (name, slug, admin_token, owner_name, is_test, invite_mode, owner_phone, auto_draw) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    args: [name.trim(), slug, adminToken, ownerName.trim(), isTest ? 1 : 0, mode, ownerPhone, mode === 'strict' && autoDraw === true ? 1 : 0],
+    sql: `INSERT INTO draws (name, slug, admin_token, owner_name, is_test, invite_mode, owner_phone, auto_draw, join_code, join_expires_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    args: [name.trim(), slug, adminToken, ownerName.trim(), isTest ? 1 : 0, mode, ownerPhone, mode === 'strict' && autoDraw === true ? 1 : 0, link.code, link.expiresAt],
   });
   res.json({
     adminUrl: adminUrl(slug),
     adminToken,
-    inviteUrl: `${BASE_URL}/join/${slug}`,
+    inviteUrl: joinUrl({ slug, join_code: link.code }),
   });
 });
 
@@ -316,7 +338,8 @@ app.get('/api/admin/:token', async (req, res) => {
     inviteMode: draw.invite_mode,
     autoDraw: !!draw.auto_draw,
     drawnAt: draw.drawn_at,
-    inviteUrl: `${BASE_URL}/join/${draw.slug}`,
+    inviteUrl: joinUrl(draw),
+    inviteExpiresAt: draw.join_expires_at,
     participants: participants.map(p => ({ id: p.id, name: p.name, phone: p.phone, status: p.status, joined_at: p.joined_at, smsLog: smsLogByParticipant[p.id] || [] })),
     joinIssues: draw.drawn_at ? [] : joinIssues.map(i => ({ ...i })),
     testLog: testResults,
@@ -457,6 +480,17 @@ app.post('/api/admin/:token/participants/:id/resend', async (req, res) => {
 
 // Turn auto-draw on or off. This never draws by itself: if everyone has confirmed already, it is refused
 // (checked in the same statement, as the organiser's page may be out of date).
+// Replaces the join link. The old one stops working at once; people already in the round stay.
+app.post('/api/admin/:token/join-link', async (req, res) => {
+  const link = newJoinLink();
+  const { rowsAffected } = await db.execute({
+    sql: "UPDATE draws SET join_code = ?, join_expires_at = ? WHERE admin_token = ? AND invite_mode <> 'strict' AND drawn_at IS NULL",
+    args: [link.code, link.expiresAt, req.params.token],
+  });
+  if (!rowsAffected) return res.status(404).json({ error: 'Draw not found.' });
+  res.json({ inviteUrl: joinUrl({ join_code: link.code }), inviteExpiresAt: link.expiresAt });
+});
+
 app.post('/api/admin/:token/auto-draw', async (req, res) => {
   const { rows } = await db.execute({ sql: 'SELECT * FROM draws WHERE admin_token = ?', args: [req.params.token] });
   if (!rows.length) return res.status(404).json({ error: 'Draw not found.' });
@@ -489,29 +523,27 @@ app.post('/api/admin/:token/draw', async (req, res) => {
 
 // ── Participants / Join ────────────────────────────────────────────────────
 
+// :slug in these routes is the last part of the join link.
 app.get('/api/draws/:slug', async (req, res) => {
-  const { rows } = await db.execute({
-    sql: 'SELECT id, name, owner_name, is_test, invite_mode, drawn_at FROM draws WHERE slug = ?',
-    args: [req.params.slug],
-  });
-  if (!rows.length) return res.status(404).json({ error: 'Draw not found.' });
-  res.json(rows[0]);
+  const draw = await drawByJoinLink(req.params.slug);
+  if (!draw) return linkExpired(res);
+  const { name, slug, owner_name, is_test, invite_mode, drawn_at } = draw;
+  res.json({ name, slug, owner_name, is_test, invite_mode, drawn_at });
 });
 
 app.get('/api/draws/:slug/participants', async (req, res) => {
-  const { rows: drRows } = await db.execute({ sql: 'SELECT id FROM draws WHERE slug = ?', args: [req.params.slug] });
-  if (!drRows.length) return res.status(404).json({ error: 'Draw not found.' });
+  const draw = await drawByJoinLink(req.params.slug);
+  if (!draw) return linkExpired(res);
   const { rows } = await db.execute({
     sql: "SELECT name FROM participants WHERE draw_id = ? AND status = 'confirmed' ORDER BY joined_at ASC",
-    args: [drRows[0].id],
+    args: [draw.id],
   });
   res.json(rows.map(p => p.name));
 });
 
 app.post('/api/draws/:slug/check-invite', async (req, res) => {
-  const { rows: drRows } = await db.execute({ sql: 'SELECT * FROM draws WHERE slug = ?', args: [req.params.slug] });
-  if (!drRows.length) return res.status(404).json({ error: 'Draw not found.' });
-  const draw = drRows[0];
+  const draw = await drawByJoinLink(req.params.slug);
+  if (!draw) return linkExpired(res);
   if (draw.invite_mode !== 'strict') return res.status(400).json({ error: 'Not a strict-mode draw.' });
 
   const { phone } = req.body;
@@ -541,10 +573,9 @@ app.post('/api/draws/:slug/check-invite', async (req, res) => {
 });
 
 // Joining by link takes two steps: ask for a code, then join with it. The code proves the number is theirs.
-async function joinChecks(req, res) {
-  const { rows: drRows } = await db.execute({ sql: 'SELECT * FROM draws WHERE slug = ?', args: [req.params.slug] });
-  if (!drRows.length) return void res.status(404).json({ error: 'Draw not found.' });
-  const draw = drRows[0];
+async function joinChecks(req, res, graceMs = 0) {
+  const draw = await drawByJoinLink(req.params.slug, graceMs);
+  if (!draw) return void linkExpired(res);
   if (draw.drawn_at) return void res.status(409).json({ error: 'This draw has already happened.' });
   if (draw.invite_mode === 'strict') return void res.status(403).json({ error: 'This draw is by invitation only.' });
 
@@ -597,7 +628,7 @@ app.post('/api/draws/:slug/join/code', async (req, res) => {
 });
 
 app.post('/api/draws/:slug/join', async (req, res) => {
-  const j = await joinChecks(req, res);
+  const j = await joinChecks(req, res, 15 * 60 * 1000); // a code they just got still works if the link expires meanwhile
   if (!j) return;
   const { draw, name, phone, existing } = j;
   if (j.needsCode) {
@@ -1049,8 +1080,9 @@ const roundPage = (file) => async (req, res) => {
   let html;
   try {
     html = await pageTemplate(file);
-    const { rows } = await db.execute({ sql: 'SELECT name, owner_name FROM draws WHERE slug = ?', args: [req.params.slug] });
-    if (rows[0]?.owner_name) html = withPreview(html, { ...previews[file](rows[0]), image: previewImage(req.params.slug) });
+    const draw = file === 'join.html' ? await drawByJoinLink(req.params.slug)
+      : (await db.execute({ sql: 'SELECT name, owner_name, slug FROM draws WHERE slug = ?', args: [req.params.slug] })).rows[0];
+    if (draw?.owner_name) html = withPreview(html, { ...previews[file](draw), image: previewImage(draw.slug) });
   } catch (err) {
     console.error('preview error:', err.message);
     if (!html) return page(file)(req, res);

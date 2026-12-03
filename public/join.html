@@ -36,12 +36,14 @@
 
 <script src="/i18n.js"></script>
 <script>
-  const slug = location.pathname.split('/').pop();
+  const slug = location.pathname.split('/').pop(); // the join link's own code
+  let roundSlug = ''; // the round's permanent address
 
   async function load() {
     const r = await fetch(`/api/draws/${slug}`);
-    if (!r.ok) { document.getElementById('mainCard').innerHTML = `<p style="color:var(--red)">${t('draw_not_found')}</p>`; return; }
-    const data = await r.json();
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) { document.getElementById('mainCard').innerHTML = `<p style="color:var(--red)">${esc(errorText(data) || t('draw_not_found'))}</p>`; return; }
+    roundSlug = data.slug;
     // The server-side title is the German link preview text; in the tab, follow the page language.
     document.title = `${data.name} · Secret Clause`;
 
@@ -67,7 +69,7 @@
       document.getElementById('mainCard').innerHTML = `
         <p style="text-align:center;color:var(--muted);padding:0.5rem 0">
           <strong>${esc(data.name)}</strong><br>${t('join_already_drawn')}<br><br>
-          <a href="/draws/${encodeURIComponent(slug)}" style="color:var(--green)">${t('join_check')}</a>
+          <a href="/draws/${encodeURIComponent(roundSlug)}" style="color:var(--green)">${t('join_check')}</a>
         </p>`;
       return;
     }
@@ -177,7 +179,7 @@
         <div class="big-icon" style="display:flex;justify-content:center">${iconRing('gift')}</div>
         <p style="font-family:'Playfair Display',serif;font-size:1.3rem;color:var(--green)">${th('join_success', {name})}</p>
         <p style="color:var(--muted);font-size:0.875rem;margin-top:0.5rem">${th('join_sms_notice', {phone: formatPhone(phone)})}</p>
-        <p style="margin-top:1.5rem"><a href="/draws/${encodeURIComponent(slug)}" style="font-size:0.875rem;color:var(--muted)">${t('join_check_later')}</a></p>
+        <p style="margin-top:1.5rem"><a href="/draws/${encodeURIComponent(roundSlug)}" style="font-size:0.875rem;color:var(--muted)">${t('join_check_later')}</a></p>
       </div>`;
   }
 

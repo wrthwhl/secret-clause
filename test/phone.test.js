@@ -21,8 +21,8 @@ beforeEach(async () => {
 });
 
 const round = (id = 1, { mode = 'relaxed', test = 0, owner = null } = {}) => db.execute({
-  sql: "INSERT INTO draws (id, name, slug, admin_token, owner_name, invite_mode, is_test, owner_phone) VALUES (?, 'R', ?, ?, 'O', ?, ?, ?)",
-  args: [id, `slug${id}`, `admin${id}`, mode, test, owner],
+  sql: "INSERT INTO draws (id, name, slug, admin_token, owner_name, invite_mode, is_test, owner_phone, join_code, join_expires_at) VALUES (?, 'R', ?, ?, 'O', ?, ?, ?, 'slug' || ?, '2099-01-01T00:00:00Z')",
+  args: [id, `slug${id}`, `admin${id}`, mode, test, owner, String(id)],
 });
 const person = (id, drawId, phone) => db.execute({
   sql: "INSERT INTO participants (id, draw_id, name, phone, token, token_expires_at) VALUES (?, ?, ?, ?, ?, '2099-01-01')",
