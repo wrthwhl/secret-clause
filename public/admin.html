@@ -533,7 +533,7 @@
           <div class="person-item">
             <div class="person-main">
               <span class="person-name">${esc(linkName(l))}</span>
-              <span class="hint">${th('admin_link_info', { date: linkDate(l.expires_at), n: l.joins })}</span>
+              <span class="hint">${th('admin_link_info', { date: linkDate(l.expires_at), codes: l.codes, joins: l.joins })}</span>
             </div>
             <button class="icon-btn" data-link-stop="${l.id}" aria-label="${th('admin_link_stop', { name: linkName(l) })}" title="${th('admin_link_stop', { name: linkName(l) })}">${icon('x')}</button>
           </div>`).join('')}

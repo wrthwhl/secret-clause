@@ -22,6 +22,7 @@ afterEach(async () => {
     { sql: 'DELETE FROM sms_slots', args: [] },
     { sql: 'DELETE FROM sms_blocks', args: [] },
     { sql: 'DELETE FROM join_issues', args: [] },
+    { sql: 'DELETE FROM join_link_codes', args: [] },
     { sql: 'DELETE FROM join_links', args: [] },
     { sql: 'DELETE FROM owner_otps', args: [] },
     { sql: 'DELETE FROM owner_sessions', args: [] },

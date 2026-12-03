@@ -158,12 +158,12 @@ async function drawByJoinLink(key, graceMs = 0) {
   return bySlug[0] ?? null;
 }
 
-// Active links, the most used first. Their addresses can't be shown again.
+// Active links, the ones that sent codes to the most people first: that shows best if a link has leaked. Their addresses can't be shown again.
 async function activeLinks(draw) {
   if (draw.invite_mode === 'strict' || draw.drawn_at) return [];
   const { rows } = await db.execute({
-    sql: `SELECT id, number, name, expires_at, joins FROM join_links
-          WHERE draw_id = ? AND stopped = 0 AND expires_at > ? ORDER BY joins DESC, number DESC`,
+    sql: `SELECT id, number, name, expires_at, joins, (SELECT COUNT(*) FROM join_link_codes WHERE link_id = join_links.id) AS codes
+          FROM join_links WHERE draw_id = ? AND stopped = 0 AND expires_at > ? ORDER BY codes DESC, joins DESC, number DESC`,
     args: [draw.id, new Date().toISOString()],
   });
   return rows.map(l => ({ ...l }));
@@ -656,7 +656,9 @@ app.post('/api/draws/:slug/join/code', async (req, res) => {
   // Someone with this phone asked not to be texted about this round.
   if (await isBlocked(j.draw.id, j.phone)) return res.status(429).json({ error: 'Could not send SMS.' });
   const onStuck = (reason) => noteJoinIssue(j, reason);
-  if (await sendCode(req, res, j.phone, onStuck)) res.json({ success: true, needsCode: true });
+  if (!(await sendCode(req, res, j.phone, onStuck))) return;
+  await db.execute({ sql: 'INSERT OR IGNORE INTO join_link_codes (link_id, phone) VALUES (?, ?)', args: [j.draw.link_id, j.phone] });
+  res.json({ success: true, needsCode: true });
 });
 
 app.post('/api/draws/:slug/join', async (req, res) => {

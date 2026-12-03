@@ -89,6 +89,13 @@ export async function initDb() {
       UNIQUE (draw_id, number)
     );
 
+    -- Numbers a join link has sent a code to, to count each person once. Deleted at the first start after the link stops working.
+    CREATE TABLE IF NOT EXISTS join_link_codes (
+      link_id    INTEGER NOT NULL REFERENCES join_links(id),
+      phone      TEXT NOT NULL,
+      PRIMARY KEY (link_id, phone)
+    );
+
     -- People who tried to join by link but got stuck. Their numbers are not confirmed. Deleted once the round is drawn.
     CREATE TABLE IF NOT EXISTS join_issues (
       id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -159,6 +166,8 @@ export async function initDb() {
     await db.batch([
       "DELETE FROM owner_otps WHERE created_at < datetime('now', '-1 day')",
       "DELETE FROM otps WHERE created_at < datetime('now', '-1 day')",
+      `DELETE FROM join_link_codes WHERE link_id IN (SELECT l.id FROM join_links l JOIN draws d ON d.id = l.draw_id
+        WHERE l.stopped = 1 OR l.expires_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now') OR d.drawn_at IS NOT NULL)`,
       "DELETE FROM owner_sessions WHERE created_at < datetime('now', '-28 days')",
     ], 'write');
   } catch {}
