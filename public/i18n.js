@@ -235,6 +235,7 @@
 
       // view
       view_giving_to: "Hey {name}, you're giving to…",
+      view_tap: 'Tap to reveal',
       view_keep_secret: 'Keep it secret!',
       view_everyone: 'Everyone in this draw',
       view_new_link: 'All my draws →',
@@ -486,6 +487,7 @@
 
       // view
       view_giving_to: "Hey {name}, du beschenkst…",
+      view_tap: 'Zum Aufdecken tippen',
       view_keep_secret: 'Pst, Geheimnis!',
       view_everyone: 'Alle in dieser Wichtelrunde',
       view_new_link: 'Alle meine Wichtelrunden →',

@@ -39,6 +39,7 @@
 </div>
 
 <script src="/i18n.js"></script>
+<script src="/reveal.js"></script>
 <script>
   const token = location.pathname.split('/').pop();
 
@@ -52,25 +53,7 @@
       return;
     }
 
-    const others = (data.members || []).filter(n => n !== data.giverName);
-
-    card.innerHTML = `
-      <div class="reveal-card">
-        <p class="reveal-label" style="color:var(--gold)">${esc(data.drawName)}</p>
-        <p class="reveal-label" style="margin-top:0.75rem">${th('view_giving_to', {name: data.giverName})}</p>
-        <div class="reveal-icon" style="margin-top:1rem">${iconRing('gift')}</div>
-        <div class="reveal-name">${esc(data.receiverName)}</div>
-        <p class="reveal-label" style="margin-top:0.5rem">${t('view_keep_secret')}</p>
-      </div>
-      ${others.length ? `
-        <div class="divider"></div>
-        <div style="padding:0.75rem 0 0.25rem">
-          <label>${t('view_everyone')}</label>
-          <div class="members-row">
-            ${data.members.map(m => `<span class="badge ${m === data.giverName ? 'badge-green' : ''}" style="${m === data.giverName ? '' : 'background:var(--bg);border:1px solid var(--border);color:var(--muted)'}">${esc(m)}</span>`).join('')}
-          </div>
-        </div>` : ''}
-    `;
+    renderReveal(card, { round: data.drawName, me: data.giverName, receiver: data.receiverName, members: data.members || [] });
   }
 
   load();

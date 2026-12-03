@@ -16,6 +16,9 @@ const checks = [
   ['unknown join link (reads the database)', '/api/draws/check-live', 404, /link_expired/],
   ['rounds need a login', '/api/my-draws', 401],
   ['unknown organiser', '/api/admin/check-live', 404],
+  ['result page', '/reveal.js', 200, /renderReveal/],
+  ['Santa hiding', '/santa-hiding.webp', 200],
+  ['Santa with the gift lowered', '/santa-lowered.webp', 200],
   ...[1, 2, 3, 4, 5].map(n => [`preview image ${n}`, `/og/${n}.jpg`, 200]),
 ];
 

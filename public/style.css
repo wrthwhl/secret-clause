@@ -220,3 +220,17 @@ dialog.ask::backdrop { background: rgb(0 0 0 / 0.55); }
 .ask p { overflow-wrap: anywhere; }
 .ask-buttons { display: flex; gap: 0.6rem; margin-top: 1rem; }
 .ask-buttons .btn { flex: 1; width: auto; padding: 0.75rem; font-size: 0.95rem; }
+
+/* Santa lowers the gift when tapped */
+.reveal-santa { display: block; width: 100%; padding: 0; margin-top: 1rem; background: none; border: none; font: inherit; color: var(--fg); cursor: pointer; border-radius: 10px; }
+.reveal-santa:focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; }
+.reveal-santa:disabled { cursor: default; }
+.reveal-stage { display: block; position: relative; width: min(15rem, 75%); margin: 0 auto; }
+.reveal-stage img { display: block; width: 100%; height: auto; transition: opacity 0.45s ease; }
+.reveal-lowered { position: absolute; inset: 0; opacity: 0; }
+.reveal-santa.open .reveal-lowered { opacity: 1; }
+.reveal-santa.open .reveal-hiding { opacity: 0; transition-delay: 0.3s; }
+.reveal-tap { display: block; margin-top: 1rem; color: var(--gold); font-weight: 500; }
+.reveal-santa.open .reveal-tap { display: none; }
+#revealed .reveal-name { animation: reveal-name 0.5s ease 0.25s backwards; overflow-wrap: anywhere; }
+@keyframes reveal-name { from { opacity: 0; transform: translateY(-0.6rem); } }
