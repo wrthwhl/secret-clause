@@ -1,5 +1,6 @@
 import { createClient } from '@libsql/client';
 import { mkdirSync } from 'fs';
+import { normalisePhone } from './phone.js';
 
 const TURSO_URL = process.env.TURSO_DATABASE_URL;
 const DB_PATH = process.env.DB_PATH || './data/secret-clause.db';
@@ -114,6 +115,9 @@ export async function initDb() {
     try { await db.execute(sql); } catch {}
   }
 
+  // A failure here must not take the app down: the numbers are tried again at the next start.
+  try { await unifyPhones(); } catch (err) { console.error('phone conversion error:', err.message); }
+
   // Housekeeping: login codes are useless after 10 minutes, owner sessions after 28 days.
   try {
     await db.batch([
@@ -122,6 +126,36 @@ export async function initDb() {
       "DELETE FROM owner_sessions WHERE created_at < datetime('now', '-28 days')",
     ], 'write');
   } catch {}
+}
+
+// Rewrites numbers saved before they were unified. A round may already hold the same phone in two spellings,
+// i.e. twice as two people: those rows stay as they are, since merging them could change who gives to whom.
+export async function unifyPhones() {
+  const odd = (col) => `(${col} NOT LIKE '+%' OR ${col} GLOB '*[^+0-9]*' OR ${col} LIKE '+410%')`;
+
+  for (const [table, col] of [['draws', 'owner_phone'], ['owner_sessions', 'phone']]) {
+    const { rows } = await db.execute(`SELECT DISTINCT ${col} AS phone FROM ${table} WHERE ${odd(col)}`);
+    for (const { phone } of rows) {
+      const unified = normalisePhone(phone);
+      if (unified !== phone) await db.execute({ sql: `UPDATE ${table} SET ${col} = ? WHERE ${col} = ?`, args: [unified, phone] });
+    }
+  }
+
+  const { rows } = await db.execute(`
+    SELECT p.id, p.phone, p.draw_id, d.is_test FROM participants p JOIN draws d ON d.id = p.draw_id WHERE ${odd('p.phone')}`);
+  let skipped = 0;
+  for (const p of rows) {
+    const unified = normalisePhone(p.phone);
+    if (unified === p.phone) continue;
+    if (!p.is_test) {
+      const { rows: others } = await db.execute({
+        sql: 'SELECT phone FROM participants WHERE draw_id = ? AND id <> ?', args: [p.draw_id, p.id],
+      });
+      if (others.some(o => normalisePhone(o.phone) === unified)) { skipped++; continue; }
+    }
+    await db.execute({ sql: 'UPDATE participants SET phone = ? WHERE id = ? AND phone = ?', args: [unified, p.id, p.phone] });
+  }
+  if (skipped) console.warn(`${skipped} participant(s) share a phone with someone in their round; left unchanged.`);
 }
 
 export function tokenExpiry() {

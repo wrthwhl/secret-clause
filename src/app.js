@@ -8,6 +8,7 @@ import { db, tokenExpiry } from './db.js';
 import { nanoid } from 'nanoid';
 import { drawAssignments, isValidDraw } from './draw.js';
 import { sendSms, assignmentMessage, otpMessage, inviteMessage, addedMessage } from './sms.js';
+import { normalisePhone } from './phone.js';
 import { takeSmsSlot, clientIp, SmsLimitError } from './sms-limits.js';
 
 const app = express();
@@ -113,8 +114,6 @@ const adminUrl = (slug) => `${BASE_URL}/draws/${slug}/admin`;
 // The token sits after '#', so it never reaches servers, logs or link previews; the round page exchanges it
 // for a cookie and removes it from the address bar.
 const roundLink = (slug, token) => `${BASE_URL}/r/${slug}#k=${token}`;
-
-const normalisePhone = (phone) => phone.trim().replace(/\s+/g, '');
 
 // Local development only: print organiser login codes to the server console instead of texting them.
 // The code never goes to the browser, so this can't be used to verify a phone you don't hold.
@@ -298,7 +297,7 @@ app.post('/api/admin/:token/participants', async (req, res) => {
   if (!name?.trim() || !phone?.trim()) {
     return res.status(400).json({ error: 'Name and phone number are required.' });
   }
-  const normalised = phone.trim().replace(/\s+/g, '');
+  const normalised = normalisePhone(phone);
 
   if (!draw.is_test) {
     const { rows: existing } = await db.execute({
@@ -471,7 +470,7 @@ app.post('/api/draws/:slug/check-invite', async (req, res) => {
 
   const { phone } = req.body;
   if (!phone?.trim()) return res.status(400).json({ error: 'Phone required.' });
-  const normalised = phone.trim().replace(/\s+/g, '');
+  const normalised = normalisePhone(phone);
 
   const { rows } = await db.execute({
     sql: 'SELECT * FROM participants WHERE draw_id = ? AND phone = ?',
@@ -502,7 +501,7 @@ app.post('/api/draws/:slug/join', async (req, res) => {
 
   const { name, phone } = req.body;
   if (!name?.trim() || !phone?.trim()) return res.status(400).json({ error: 'Name and phone number are required.' });
-  const normalised = phone.trim().replace(/\s+/g, '');
+  const normalised = normalisePhone(phone);
 
   if (!draw.is_test) {
     const { rows: existing } = await db.execute({

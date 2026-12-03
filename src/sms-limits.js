@@ -1,5 +1,6 @@
 import { BlockList, isIP } from 'net';
 import { db } from './db.js';
+import { normalisePhone } from './phone.js';
 
 // Every SMS asks for a slot here first. Slots live in the database, because serverless instances share no memory.
 
@@ -21,9 +22,9 @@ export class SmsLimitError extends Error {
   constructor() { super('Could not send SMS.'); }
 }
 
-// One key per phone however it is typed (+41 79…, 0041 79…, 079…), so spelling can't get around a limit.
+// One key per phone, so spelling can't get around a limit.
 export function phoneKey(phone) {
-  return phone.replace(/\D/g, '').replace(/^00/, '').replace(/^0/, '41').replace(/^410/, '41');
+  return normalisePhone(phone).replace(/\D/g, '');
 }
 
 // https://www.cloudflare.com/ips/
