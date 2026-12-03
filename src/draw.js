@@ -38,3 +38,15 @@ export function drawAssignments(participants, exclusions = [], maxTries = 500) {
 
   return null;
 }
+
+// Last check before a draw is saved, independent of how it was made: everyone gives once, everyone receives
+// once, and nobody has themselves.
+export function isValidDraw(participants, result) {
+  const ids = new Set(participants.map(p => p.id));
+  const coversAll = (key) => {
+    const seen = new Set(result.map(r => r[key]));
+    return seen.size === ids.size && [...ids].every(id => seen.has(id));
+  };
+  return result.length === ids.size && coversAll('giverId') && coversAll('receiverId')
+    && result.every(r => r.giverId !== r.receiverId);
+}

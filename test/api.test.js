@@ -891,6 +891,50 @@ describe('Owner login', () => {
 
 // ── Passphrase and failure alerts ──────────────────────────────────────────
 
+describe('Login code guesses', () => {
+  const phone = '+41791000009';
+  const ask = async () => {
+    await request(app).post('/api/owner/otp/request').send({ phone });
+    const { rows } = await db.execute({ sql: 'SELECT code FROM owner_otps WHERE phone = ? ORDER BY id DESC LIMIT 1', args: [phone] });
+    return rows[0].code;
+  };
+  const guess = (code) => request(app).post('/api/owner/otp/verify').send({ phone, code });
+
+  // The test database answers so fast that requests never overlap, so hold each code lookup back a moment.
+  async function overlapping(requests) {
+    const real = db.execute.bind(db);
+    const spy = vi.spyOn(db, 'execute').mockImplementation(async (q) => {
+      const r = await real(q);
+      if (/SELECT \* FROM owner_otps/.test(q.sql ?? q)) await new Promise(done => setTimeout(done, 200));
+      return r;
+    });
+    try { return await Promise.all(requests.map(send => send())); } finally { spy.mockRestore(); }
+  }
+
+  it('50 guesses at once still count as at most 5', async () => {
+    const code = await ask();
+    const wrong = code === '000000' ? '111111' : '000000';
+    // The right code comes last, after the tries are gone.
+    const r = await overlapping([...Array(49).fill(() => guess(wrong)), () => new Promise(done => setTimeout(done, 100)).then(() => guess(code))]);
+    expect(r.every(x => x.status === 401)).toBe(true);
+    const { rows } = await db.execute('SELECT attempts FROM owner_otps');
+    expect(Number(rows[0].attempts)).toBe(5);
+    expect((await guess(code)).status).toBe(401);
+  });
+
+  it('the fifth guess may still be right', async () => {
+    const code = await ask();
+    for (let i = 0; i < 4; i++) await guess('000000');
+    expect((await guess(code)).status).toBe(200);
+  });
+
+  it('a right code sent many times at once logs in once', async () => {
+    const code = await ask();
+    const r = await overlapping(Array(4).fill(() => guess(code)));
+    expect(r.filter(x => x.status === 200)).toHaveLength(1);
+  });
+});
+
 describe('Owner: passphrase and alerts', () => {
   const OWNER = '+41790000000';
 

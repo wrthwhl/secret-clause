@@ -6,7 +6,7 @@ import { join } from 'path';
 import { readFile } from 'fs/promises';
 import { db, tokenExpiry } from './db.js';
 import { nanoid } from 'nanoid';
-import { drawAssignments } from './draw.js';
+import { drawAssignments, isValidDraw } from './draw.js';
 import { sendSms, assignmentMessage, otpMessage, inviteMessage, addedMessage } from './sms.js';
 import { takeSmsSlot, clientIp, SmsLimitError } from './sms-limits.js';
 
@@ -141,7 +141,7 @@ async function runDraw(draw, { auto = false } = {}) {
   if (participants.length < min) return { status: 400, error: `Need at least ${min} confirmed participants.` };
 
   const result = drawAssignments(participants);
-  if (!result) return { status: 500, error: 'Could not find a valid draw. Try again.' };
+  if (!result || !isValidDraw(participants, result)) return { status: 500, error: 'Could not find a valid draw. Try again.' };
 
   // Two draws may run at once (e.g. the last two people confirm together). Every statement carries the
   // same condition inside one write transaction, so only the first one saves anything.
@@ -649,16 +649,20 @@ app.post('/api/owner/otp/verify', async (req, res) => {
   if (!rows.length) return res.status(401).json({ error: 'Invalid or expired code.' });
   const otp = rows[0];
 
-  if (otp.code !== code.trim()) {
-    const attempts = Number(otp.attempts) + 1;
-    await db.execute({
-      sql: `UPDATE owner_otps SET attempts = ?, used_at = CASE WHEN ? >= ? THEN datetime('now') ELSE used_at END WHERE id = ?`,
-      args: [attempts, attempts, OWNER_OTP_MAX_ATTEMPTS, otp.id],
-    });
+  // Claim one of the tries before looking at the guess: guesses sent at the same moment can't share one.
+  const claimed = await db.execute({
+    sql: 'UPDATE owner_otps SET attempts = attempts + 1 WHERE id = ? AND used_at IS NULL AND attempts < ?',
+    args: [otp.id, OWNER_OTP_MAX_ATTEMPTS],
+  });
+  if (!claimed.rowsAffected || otp.code !== code.trim()) {
     return res.status(401).json({ error: 'Invalid or expired code.' });
   }
 
-  await db.execute({ sql: "UPDATE owner_otps SET used_at = datetime('now') WHERE id = ?", args: [otp.id] });
+  // Using the code up is one step too, so it logs in only once.
+  const used = await db.execute({
+    sql: "UPDATE owner_otps SET used_at = datetime('now') WHERE id = ? AND used_at IS NULL", args: [otp.id],
+  });
+  if (!used.rowsAffected) return res.status(401).json({ error: 'Invalid or expired code.' });
   await startSession(res, normalised);
   res.json({ success: true });
 });

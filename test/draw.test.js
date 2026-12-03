@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { drawAssignments } from '../src/draw.js';
+import { drawAssignments, isValidDraw } from '../src/draw.js';
 
 const p = (n) => Array.from({ length: n }, (_, i) => ({ id: i + 1 }));
 
@@ -77,5 +77,24 @@ describe('fairness', () => {
     expect(Object.keys(counts)).toHaveLength(9);
     // 2000 expected each, standard deviation about 42: 300 is over 7 of them, so chance alone won't fail this.
     for (const n of Object.values(counts)) expect(Math.abs(n - runs / 9)).toBeLessThan(300);
+  });
+});
+
+describe('isValidDraw', () => {
+  const people = [1, 2, 3].map(id => ({ id }));
+  const draw = (...receivers) => receivers.map((receiverId, i) => ({ giverId: i + 1, receiverId }));
+  it('accepts a proper draw', () => expect(isValidDraw(people, draw(2, 3, 1))).toBe(true));
+  it('rejects someone having themselves', () => expect(isValidDraw(people, draw(1, 3, 2))).toBe(false));
+  it('rejects someone receiving twice', () => expect(isValidDraw(people, draw(2, 3, 2))).toBe(false));
+  it('rejects someone missing', () => expect(isValidDraw(people, draw(2, 1))).toBe(false));
+  it('rejects someone giving twice', () => {
+    expect(isValidDraw(people, [...draw(2, 3).slice(0, 2), { giverId: 1, receiverId: 1 }])).toBe(false);
+  });
+
+  it('accepts every draw the app makes', () => {
+    for (let n = 2; n <= 30; n++) {
+      const group = Array.from({ length: n }, (_, i) => ({ id: i + 1 }));
+      for (let i = 0; i < 200; i++) expect(isValidDraw(group, drawAssignments(group))).toBe(true);
+    }
   });
 });
