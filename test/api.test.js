@@ -22,6 +22,7 @@ afterEach(async () => {
     { sql: 'DELETE FROM sms_slots', args: [] },
     { sql: 'DELETE FROM sms_blocks', args: [] },
     { sql: 'DELETE FROM join_issues', args: [] },
+    { sql: 'DELETE FROM join_links', args: [] },
     { sql: 'DELETE FROM owner_otps', args: [] },
     { sql: 'DELETE FROM owner_sessions', args: [] },
     { sql: 'DELETE FROM otps', args: [] },
@@ -79,6 +80,11 @@ async function addViaAdmin(adminToken, name, phone) {
   return r.body;
 }
 
+async function joinKey(adminToken) {
+  const r = await request(app).post(`/api/admin/${adminToken}/join-links`).send({});
+  return r.body.url.split('/').pop();
+}
+
 async function getAdminDraw(adminToken) {
   const r = await request(app).get(`/api/admin/${adminToken}`);
   expect(r.status).toBe(200);
@@ -94,14 +100,13 @@ async function triggerDraw(adminToken) {
 // ── Draw creation ──────────────────────────────────────────────────────────
 
 describe('POST /api/draws', () => {
-  it('creates a draw and returns admin + invite URLs', async () => {
+  it('creates a draw and returns the admin URL', async () => {
     const r = await request(app)
       .post('/api/draws')
       .set('Cookie', await organiserCookie())
       .send({ name: 'Xmas', ownerName: 'Marco', inviteMode: 'relaxed' });
     expect(r.status).toBe(200);
     expect(r.body.adminUrl).toMatch(/\/draws\/[a-z0-9_-]{8}\/admin$/);
-    expect(r.body.inviteUrl).toMatch(/\/join\//);
   });
 
   it('defaults to relaxed mode when inviteMode is omitted', async () => {
@@ -216,7 +221,7 @@ describe('Relaxed mode: self-join', () => {
     const draw = await getAdminDraw(adminToken);
 
     const r = await request(app)
-      .post(`/api/draws/${draw.inviteUrl.split('/').pop()}/join`)
+      .post(`/api/draws/${await joinKey(adminToken)}/join`)
       .set('Cookie', await organiserCookie('+41791000002'))
       .send({ name: 'Bob', phone: '+41791000002' });
     expect(r.status).toBe(200);
@@ -228,14 +233,14 @@ describe('Relaxed mode: self-join', () => {
 
   it('blocks self-join after draw', async () => {
     const { adminToken } = await createDraw({ inviteMode: 'relaxed' });
-    const draw = await getAdminDraw(adminToken);
     await addViaAdmin(adminToken, 'A', '+41791000001');
     await addViaAdmin(adminToken, 'B', '+41791000002');
     await addViaAdmin(adminToken, 'C', '+41791000003');
+    const key = await joinKey(adminToken);
     await triggerDraw(adminToken);
 
     const r = await request(app)
-      .post(`/api/draws/${draw.inviteUrl.split('/').pop()}/join`)
+      .post(`/api/draws/${key}/join`)
       .send({ name: 'Late', phone: '+41791000099' });
     expect(r.status).toBe(409);
   });
@@ -539,7 +544,7 @@ describe('POST /api/draws/:slug/check-invite', () => {
     const draw = await getAdminDraw(adminToken);
 
     const r = await request(app)
-      .post(`/api/draws/${draw.inviteUrl.split('/').pop()}/check-invite`)
+      .post(`/api/draws/${await joinKey(adminToken)}/check-invite`)
       .send({ phone: '+41791000001' });
     expect(r.status).toBe(400);
   });
@@ -1166,10 +1171,10 @@ describe('Link previews', () => {
   const meta = (html, prop) => html.match(new RegExp(`property="${prop}" content="([^"]*)"`))[1];
 
   it('invite and round pages name the round and organiser in their preview tags', async () => {
-    const { inviteUrl, adminToken } = await createDraw({ name: 'Familie "2026" <3', ownerName: 'Marco' });
+    const { adminToken } = await createDraw({ name: 'Familie "2026" <3', ownerName: 'Marco' });
     const { slug } = await getAdminDraw(adminToken);
 
-    const join = (await request(app).get(`/join/${inviteUrl.split('/').pop()}`)).text;
+    const join = (await request(app).get(`/join/${await joinKey(adminToken)}`)).text;
     expect(meta(join, 'og:title')).toBe('Marco lädt dich zum Wichteln ein 🎄');
     expect(meta(join, 'og:description')).toContain('„Familie &quot;2026&quot; &lt;3“');
 
@@ -1302,8 +1307,8 @@ describe('Round sign-in links', () => {
 describe('Failed invitations after accepting', () => {
   it('a failed invitation stops counting once the person has accepted', async () => {
     const cookie = await organiserCookie();
-    const { adminToken, inviteUrl } = await createDraw({ inviteMode: 'strict' });
-    const slug = inviteUrl.split('/').pop();
+    const { adminToken } = await createDraw({ inviteMode: 'strict' });
+    const { slug } = await getAdminDraw(adminToken);
     sendSms.mockRejectedValueOnce(new Error('boom'));
     await addViaAdmin(adminToken, 'Anna', '+41791000001');
     let mine = await request(app).get('/api/my-draws').set('Cookie', cookie);

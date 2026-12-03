@@ -1,5 +1,6 @@
 import { createClient } from '@libsql/client';
 import { mkdirSync } from 'fs';
+import { createHash } from 'crypto';
 import { normalisePhone } from '../public/phone.js';
 
 const TURSO_URL = process.env.TURSO_DATABASE_URL;
@@ -75,6 +76,19 @@ export async function initDb() {
       PRIMARY KEY (draw_id, phone)
     );
 
+    -- Join links. Only a hash is kept, so a link can't be read back from here.
+    CREATE TABLE IF NOT EXISTS join_links (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      draw_id    INTEGER NOT NULL REFERENCES draws(id),
+      number     INTEGER NOT NULL,
+      name       TEXT NOT NULL DEFAULT '',
+      hash       TEXT NOT NULL UNIQUE,
+      expires_at TEXT NOT NULL,
+      stopped    INTEGER NOT NULL DEFAULT 0,
+      joins      INTEGER NOT NULL DEFAULT 0,
+      UNIQUE (draw_id, number)
+    );
+
     -- People who tried to join by link but got stuck. Their numbers are not confirmed. Deleted once the round is drawn.
     CREATE TABLE IF NOT EXISTS join_issues (
       id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -128,17 +142,14 @@ export async function initDb() {
     `ALTER TABLE owner_sessions ADD COLUMN participant_id INTEGER DEFAULT NULL`,
     // Invite-only rounds: draw by itself once everyone has confirmed (opt-in).
     `ALTER TABLE draws ADD COLUMN auto_draw INTEGER NOT NULL DEFAULT 0`,
-    // Join link of a join-by-link round: its own code, which expires and can be replaced.
-    `ALTER TABLE draws ADD COLUMN join_code TEXT DEFAULT NULL`,
-    `ALTER TABLE draws ADD COLUMN join_expires_at TEXT DEFAULT NULL`,
-    `CREATE UNIQUE INDEX IF NOT EXISTS draws_join_code ON draws (join_code)`,
-    // Links from before that used the slug. They get one more day.
-    `UPDATE draws SET join_code = slug, join_expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+1 day')
-     WHERE join_code IS NULL AND invite_mode <> 'strict' AND drawn_at IS NULL`,
+    // 1 = the round uses join_links (below); 0 = it is from before and its link was the slug.
+    `ALTER TABLE draws ADD COLUMN has_join_links INTEGER NOT NULL DEFAULT 0`,
   ];
   for (const sql of migrations) {
     try { await db.execute(sql); } catch {}
   }
+
+  try { await keepOldJoinLinks(); } catch (err) { console.error('join link conversion error:', err.message); }
 
   // A failure here must not take the app down: the numbers are tried again at the next start.
   try { await unifyPhones(); } catch (err) { console.error('phone conversion error:', err.message); }
@@ -151,6 +162,20 @@ export async function initDb() {
       "DELETE FROM owner_sessions WHERE created_at < datetime('now', '-28 days')",
     ], 'write');
   } catch {}
+}
+
+export const linkHash = (code) => createHash('sha256').update(String(code)).digest('hex');
+
+// Links from before join_links get one more day, once.
+async function keepOldJoinLinks() {
+  const { rows } = await db.execute("SELECT id, slug FROM draws WHERE has_join_links = 0 AND invite_mode <> 'strict' AND drawn_at IS NULL");
+  for (const { id, slug } of rows) {
+    await db.batch([
+      { sql: 'INSERT OR IGNORE INTO join_links (draw_id, number, hash, expires_at) VALUES (?, 1, ?, ?)',
+        args: [id, linkHash(slug), new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()] },
+      { sql: 'UPDATE draws SET has_join_links = 1 WHERE id = ?', args: [id] },
+    ], 'write');
+  }
 }
 
 // Rewrites numbers saved before they were unified. A round may already hold the same phone in two spellings,

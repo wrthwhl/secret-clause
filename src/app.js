@@ -4,7 +4,7 @@ import cookieParser from 'cookie-parser';
 import { randomInt } from 'crypto';
 import { join } from 'path';
 import { readFile } from 'fs/promises';
-import { db, tokenExpiry } from './db.js';
+import { db, tokenExpiry, linkHash } from './db.js';
 import { nanoid } from 'nanoid';
 import { drawAssignments, isValidDraw } from './draw.js';
 import { sendSms, assignmentMessage, otpMessage, inviteMessage, addedMessage } from './sms.js';
@@ -138,24 +138,37 @@ async function startSession(res, phone, participantId = null) {
 
 // Page addresses: /draws (your list), /draws/<slug> (your side of a round), /draws/<slug>/admin (managing it).
 const roundUrl = (slug) => `${BASE_URL}/draws/${slug}`;
-// A join link works for a day; the organiser can replace it at any time.
+// Join links work for a day. A round can have several, and each can be stopped.
 const JOIN_LINK_MS = 24 * 60 * 60 * 1000;
-const newJoinLink = () => ({ code: nanoid(12), expiresAt: new Date(Date.now() + JOIN_LINK_MS).toISOString() });
-const joinUrl = (draw) => `${BASE_URL}/join/${draw.join_code ?? draw.slug}`;
+const MAX_JOIN_LINKS = 20;
 
-// The round behind a join link, or null if the link is unknown, replaced or expired. Invite-only and drawn rounds
-// can't be joined, so their permanent address works too: it only leads to "resend my invitation" or "already drawn".
+// The round behind a join link (with the link's id as link_id), or null if it is unknown, stopped or expired.
+// Invite-only and drawn rounds can't be joined, so their permanent address works too: it only leads to "resend my
+// invitation" or "already drawn".
 async function drawByJoinLink(key, graceMs = 0) {
   const { rows } = await db.execute({
-    sql: `SELECT * FROM draws WHERE join_code = ? OR (slug = ? AND (invite_mode = 'strict' OR drawn_at IS NOT NULL))
-          ORDER BY join_code = ? DESC LIMIT 1`,
-    args: [key, key, key],
+    sql: `SELECT d.*, l.id AS link_id FROM draws d JOIN join_links l ON l.draw_id = d.id
+          WHERE l.hash = ? AND l.stopped = 0 AND (l.expires_at > ? OR d.drawn_at IS NOT NULL)`,
+    args: [linkHash(key), new Date(Date.now() - graceMs).toISOString()],
   });
-  const draw = rows[0];
-  if (!draw) return null;
-  if (draw.invite_mode === 'strict' || draw.drawn_at) return draw;
-  return new Date(draw.join_expires_at).getTime() + graceMs > Date.now() ? draw : null;
+  if (rows[0]) return rows[0];
+  const { rows: bySlug } = await db.execute({
+    sql: "SELECT * FROM draws WHERE slug = ? AND (invite_mode = 'strict' OR drawn_at IS NOT NULL)", args: [key],
+  });
+  return bySlug[0] ?? null;
 }
+
+// Active links, the most used first. Their addresses can't be shown again.
+async function activeLinks(draw) {
+  if (draw.invite_mode === 'strict' || draw.drawn_at) return [];
+  const { rows } = await db.execute({
+    sql: `SELECT id, number, name, expires_at, joins FROM join_links
+          WHERE draw_id = ? AND stopped = 0 AND expires_at > ? ORDER BY joins DESC, number DESC`,
+    args: [draw.id, new Date().toISOString()],
+  });
+  return rows.map(l => ({ ...l }));
+}
+
 const linkExpired = (res) => res.status(404).json({ error: 'This link is no longer valid.', code: 'link_expired' });
 
 const adminUrl = (slug) => `${BASE_URL}/draws/${slug}/admin`;
@@ -270,16 +283,14 @@ app.post('/api/draws', async (req, res) => {
   const slug = nanoid(8).toLowerCase();
   const adminToken = nanoid(32);
   const mode = inviteMode === 'strict' ? 'strict' : 'relaxed';
-  const link = mode === 'strict' ? { code: null, expiresAt: null } : newJoinLink();
   await db.execute({
-    sql: `INSERT INTO draws (name, slug, admin_token, owner_name, is_test, invite_mode, owner_phone, auto_draw, join_code, join_expires_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    args: [name.trim(), slug, adminToken, ownerName.trim(), isTest ? 1 : 0, mode, ownerPhone, mode === 'strict' && autoDraw === true ? 1 : 0, link.code, link.expiresAt],
+    sql: `INSERT INTO draws (name, slug, admin_token, owner_name, is_test, invite_mode, owner_phone, auto_draw, has_join_links)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+    args: [name.trim(), slug, adminToken, ownerName.trim(), isTest ? 1 : 0, mode, ownerPhone, mode === 'strict' && autoDraw === true ? 1 : 0],
   });
   res.json({
     adminUrl: adminUrl(slug),
     adminToken,
-    inviteUrl: joinUrl({ slug, join_code: link.code }),
   });
 });
 
@@ -338,8 +349,7 @@ app.get('/api/admin/:token', async (req, res) => {
     inviteMode: draw.invite_mode,
     autoDraw: !!draw.auto_draw,
     drawnAt: draw.drawn_at,
-    inviteUrl: joinUrl(draw),
-    inviteExpiresAt: draw.join_expires_at,
+    joinLinks: await activeLinks(draw),
     participants: participants.map(p => ({ id: p.id, name: p.name, phone: p.phone, status: p.status, joined_at: p.joined_at, smsLog: smsLogByParticipant[p.id] || [] })),
     joinIssues: draw.drawn_at ? [] : joinIssues.map(i => ({ ...i })),
     testLog: testResults,
@@ -480,15 +490,37 @@ app.post('/api/admin/:token/participants/:id/resend', async (req, res) => {
 
 // Turn auto-draw on or off. This never draws by itself: if everyone has confirmed already, it is refused
 // (checked in the same statement, as the organiser's page may be out of date).
-// Replaces the join link. The old one stops working at once; people already in the round stay.
-app.post('/api/admin/:token/join-link', async (req, res) => {
-  const link = newJoinLink();
-  const { rowsAffected } = await db.execute({
-    sql: "UPDATE draws SET join_code = ?, join_expires_at = ? WHERE admin_token = ? AND invite_mode <> 'strict' AND drawn_at IS NULL",
-    args: [link.code, link.expiresAt, req.params.token],
+// Creates a join link. This answer is the only time its address is shown.
+app.post('/api/admin/:token/join-links', async (req, res) => {
+  const { rows } = await db.execute({
+    sql: "SELECT id FROM draws WHERE admin_token = ? AND invite_mode <> 'strict' AND drawn_at IS NULL", args: [req.params.token],
   });
-  if (!rowsAffected) return res.status(404).json({ error: 'Draw not found.' });
-  res.json({ inviteUrl: joinUrl({ join_code: link.code }), inviteExpiresAt: link.expiresAt });
+  if (!rows.length) return res.status(404).json({ error: 'Draw not found.' });
+  const id = rows[0].id;
+  const name = typeof req.body.name === 'string' ? req.body.name.trim().slice(0, 40) : '';
+  const code = nanoid(16);
+  const now = Date.now();
+  const expiresAt = new Date(now + JOIN_LINK_MS).toISOString();
+  const { rowsAffected, lastInsertRowid } = await db.execute({
+    sql: `INSERT INTO join_links (draw_id, number, name, hash, expires_at)
+          SELECT ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM join_links WHERE draw_id = ?), ?, ?, ?
+          WHERE (SELECT COUNT(*) FROM join_links WHERE draw_id = ? AND stopped = 0 AND expires_at > ?) < ?`,
+    args: [id, id, name, linkHash(code), expiresAt, id, new Date(now).toISOString(), MAX_JOIN_LINKS],
+  });
+  if (!rowsAffected) return res.status(409).json({ error: 'Too many active links.', code: 'too_many_links' });
+  res.json({ id: Number(lastInsertRowid), url: `${BASE_URL}/join/${code}`, expiresAt });
+});
+
+// Stops one link, or all of them. People already in the round stay.
+app.delete(['/api/admin/:token/join-links/:id', '/api/admin/:token/join-links'], async (req, res) => {
+  const { rows } = await db.execute({ sql: 'SELECT id FROM draws WHERE admin_token = ?', args: [req.params.token] });
+  if (!rows.length) return res.status(404).json({ error: 'Draw not found.' });
+  const one = req.params.id !== undefined;
+  await db.execute({
+    sql: `UPDATE join_links SET stopped = 1 WHERE draw_id = ?${one ? ' AND id = ?' : ''}`,
+    args: one ? [rows[0].id, req.params.id] : [rows[0].id],
+  });
+  res.json({ success: true });
 });
 
 app.post('/api/admin/:token/auto-draw', async (req, res) => {
@@ -658,6 +690,7 @@ app.post('/api/draws/:slug/join', async (req, res) => {
   }
   if (!saved.rowsAffected) return res.status(409).json({ error: 'This phone number is already registered.' });
   await clearJoinIssue(draw.id, phone);
+  await db.execute({ sql: 'UPDATE join_links SET joins = joins + 1 WHERE id = ?', args: [draw.link_id] });
   res.json({ success: true });
 });
 

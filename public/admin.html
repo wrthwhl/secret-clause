@@ -195,7 +195,7 @@
       const r = await fetch(`/api/admin/${token}/join-issues/${id}`, { method: 'DELETE' });
       if (!r.ok) throw new Error((await r.json()).error);
       await load();
-      const list = document.querySelector('.issues');
+      const list = document.querySelector('.issues:not(#links)');
       if (list) list.open = true;
     } catch (err) {
       flash('error', err.message);
@@ -228,7 +228,7 @@
       ${data.isTest ? `<div class="test-banner">${icon('flask')} ${t('admin_test_banner')}</div>` : ''}
       ${renderAlert(data, drawn)}
 
-      ${!isStrict && !drawn ? linkBox('inviteUrl', t('admin_invite_link_label'), data.inviteUrl, linkValidity(data)) + '<div class="divider"></div>' : ''}
+      ${!isStrict && !drawn ? renderLinks(data) + '<div class="divider"></div>' : ''}
 
       <div style="margin:1rem 0 0.5rem;display:flex;align-items:center;justify-content:space-between">
         <span style="font-size:0.9rem;font-weight:500">
@@ -328,6 +328,9 @@
     if (info) return info.setAttribute('aria-expanded', String(info.getAttribute('aria-expanded') !== 'true'));
     const resend = e.target.closest('[data-resend-id]');
     if (resend) return resendInvite(resend.dataset.resendId, resend.dataset.resendName);
+    const stop = e.target.closest('[data-link-stop]');
+    if (stop) return stopLinks(stop.dataset.linkStop);
+    if (e.target.closest('[data-links-stop]')) return stopLinks();
     const invite = e.target.closest('[data-issue-invite]');
     if (invite) {
       const i = drawData.joinIssues.find(x => String(x.id) === invite.dataset.issueInvite);
@@ -506,25 +509,74 @@
     }
   }
 
-  function linkValidity(data) {
-    const until = new Date(data.inviteExpiresAt);
-    const date = until.toLocaleString(getLang(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-    const expired = until < new Date();
-    return `<span style="display:flex;justify-content:space-between;gap:0.75rem">
-      <span ${expired ? 'style="color:var(--red)"' : ''}>${expired ? icon('alert') : ''} ${th('admin_link_until', { date })}</span>
-      <button class="text-btn" onclick="newLink(this)">${t('admin_new_link')}</button></span>`;
+  // A new link's address, until the page is left. The server can't show it again.
+  let freshLink = null;
+
+  const linkDate = (iso) => new Date(iso).toLocaleString(getLang(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const linkName = (l) => l.name || t('admin_link_n').replace('{n}', l.number);
+
+  function renderLinks(data) {
+    const links = data.joinLinks;
+    if (freshLink && !links.some(l => l.id === freshLink.id)) freshLink = null; // stopped or expired
+    return `
+      ${freshLink ? linkBox('inviteUrl', t('admin_invite_link_label'), freshLink.url, th('admin_link_once', { date: linkDate(freshLink.expiresAt) }))
+        : `<label for="linkName">${t('admin_invite_link_label')}</label>`}
+      <div class="add-row link-row-new">
+        <input type="text" id="linkName" placeholder="${t('admin_link_name_ph')}" aria-label="${t('admin_link_name_ph')}" maxlength="40">
+        <button class="btn btn-ghost" onclick="createLink(this)" style="white-space:nowrap">${t('admin_link_create')}</button>
+      </div>
+      <div id="linkMsg"></div>
+      ${links.length ? `
+      <details class="issues" id="links">
+        <summary>${links.length === 1 ? t('admin_links_one') : th('admin_links_many', { n: links.length })}</summary>
+        ${links.map(l => `
+          <div class="person-item">
+            <div class="person-main">
+              <span class="person-name">${esc(linkName(l))}</span>
+              <span class="hint">${th('admin_link_info', { date: linkDate(l.expires_at), n: l.joins })}</span>
+            </div>
+            <button class="icon-btn" data-link-stop="${l.id}" aria-label="${th('admin_link_stop', { name: linkName(l) })}" title="${th('admin_link_stop', { name: linkName(l) })}">${icon('x')}</button>
+          </div>`).join('')}
+        ${links.length > 1 ? `<p style="margin-top:0.5rem"><button class="text-btn" data-links-stop>${t('admin_links_stop_all')}</button></p>` : ''}
+      </details>` : ''}`;
   }
 
-  async function newLink(btn) {
-    if (!confirm(t('admin_new_link_confirm'))) return;
+  function linkError(text) {
+    const msg = document.getElementById('linkMsg');
+    msg.className = 'msg msg-error';
+    msg.textContent = text;
+  }
+
+  async function createLink(btn) {
     btn.disabled = true;
     try {
-      const r = await fetch(`/api/admin/${token}/join-link`, { method: 'POST' });
-      if (!r.ok) throw new Error((await r.json()).error);
+      const r = await fetch(`/api/admin/${token}/join-links`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: document.getElementById('linkName').value.trim() }),
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(errorText(data));
+      freshLink = data;
       await load();
     } catch (err) {
       btn.disabled = false;
-      flash('error', err.message);
+      linkError(err.message);
+    }
+  }
+
+  // One link, or all of them without an id
+  async function stopLinks(id) {
+    const link = id && drawData.joinLinks.find(l => String(l.id) === id);
+    const question = link ? t('admin_link_stop_confirm').replace('{name}', () => linkName(link)) : t('admin_links_stop_confirm');
+    if (!confirm(question)) return;
+    try {
+      const r = await fetch(`/api/admin/${token}/join-links${id ? `/${id}` : ''}`, { method: 'DELETE' });
+      if (!r.ok) throw new Error((await r.json()).error);
+      await load();
+      const list = document.getElementById('links');
+      if (list) list.open = true;
+    } catch (err) {
+      linkError(err.message);
     }
   }
 

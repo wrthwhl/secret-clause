@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
 import request from 'supertest';
-import { db, initDb, unifyPhones } from '../src/db.js';
+import { db, initDb, unifyPhones, linkHash } from '../src/db.js';
 import { normalisePhone, isValidPhone } from '../public/phone.js';
 
 vi.mock('../src/sms.js', async (importOriginal) => {
@@ -14,16 +14,19 @@ const PHONE = '+41791000001';
 
 beforeAll(initDb);
 beforeEach(async () => {
-  for (const t of ['sms_slots', 'sms_log', 'owner_otps', 'owner_sessions', 'assignments', 'participants', 'draws']) {
+  for (const t of ['join_links', 'sms_slots', 'sms_log', 'owner_otps', 'owner_sessions', 'assignments', 'participants', 'draws']) {
     await db.execute(`DELETE FROM ${t}`);
   }
   vi.clearAllMocks();
 });
 
-const round = (id = 1, { mode = 'relaxed', test = 0, owner = null } = {}) => db.execute({
-  sql: "INSERT INTO draws (id, name, slug, admin_token, owner_name, invite_mode, is_test, owner_phone, join_code, join_expires_at) VALUES (?, 'R', ?, ?, 'O', ?, ?, ?, 'slug' || ?, '2099-01-01T00:00:00Z')",
-  args: [id, `slug${id}`, `admin${id}`, mode, test, owner, String(id)],
-});
+const round = async (id = 1, { mode = 'relaxed', test = 0, owner = null } = {}) => {
+  await db.execute({
+    sql: "INSERT INTO draws (id, name, slug, admin_token, owner_name, invite_mode, is_test, owner_phone, has_join_links) VALUES (?, 'R', ?, ?, 'O', ?, ?, ?, 1)",
+    args: [id, `slug${id}`, `admin${id}`, mode, test, owner],
+  });
+  await db.execute({ sql: "INSERT INTO join_links (draw_id, number, hash, expires_at) VALUES (?, 1, ?, '2099-01-01T00:00:00Z')", args: [id, linkHash(`slug${id}`)] });
+};
 const person = (id, drawId, phone) => db.execute({
   sql: "INSERT INTO participants (id, draw_id, name, phone, token, token_expires_at) VALUES (?, ?, ?, ?, ?, '2099-01-01')",
   args: [id, drawId, `P${id}`, phone, `token${id}`],
