@@ -10,6 +10,7 @@ import { drawAssignments, isValidDraw } from './draw.js';
 import { sendSms, assignmentMessage, otpMessage, inviteMessage, addedMessage } from './sms.js';
 import { normalisePhone, isValidPhone } from '../public/phone.js';
 import { takeSmsSlot, clientIp, SmsLimitError } from './sms-limits.js';
+import { maskName, maskPhone } from './mask.js';
 
 const app = express();
 const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
@@ -65,11 +66,21 @@ const invalidPhone = (res) => res.status(400).json({ error: 'Please check the ph
 const isAppAdmin = (phone) => !!phone
   && (process.env.ADMIN_PHONES ?? '').split(',').some(p => p.trim() && normalisePhone(p) === phone);
 
-// Test rounds print their messages instead of sending them, but never on the live site: they hold names,
-// numbers and private links.
-function testLog(message) {
-  if (process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.NODE_ENV === 'production') return;
-  console.log(`[TEST] ${message}`);
+// Test rounds print their messages instead of sending them. The live site gets a line built from the fields
+// below, never from the message: names and numbers are masked, round titles and private links are left out.
+function testLog(message, { event, roundId, participant, receiver, organiser, hasTitle, hasLink }) {
+  if (!process.env.AWS_LAMBDA_FUNCTION_NAME && process.env.NODE_ENV !== 'production') {
+    return console.log(`[TEST] ${message}`);
+  }
+  console.log(`[TEST] ${[
+    `${event}: round ${Number(roundId)}`,
+    `participant ${Number(participant.id)}`,
+    `to ${maskName(participant.name)} (${maskPhone(participant.phone)})`,
+    receiver !== undefined && `receiver ${maskName(receiver)}`,
+    organiser !== undefined && `from ${maskName(organiser)}`,
+    hasTitle && 'title [hidden]',
+    hasLink && '[link hidden]',
+  ].filter(Boolean).join(', ')}`);
 }
 
 async function ownsADraw(phone) {
@@ -188,7 +199,8 @@ async function runDraw(draw, { auto = false } = {}) {
 
     if (draw.is_test) {
       testResults.push({ giver: giver.name, receiver: receiver.name, viewUrl });
-      testLog(`SMS to ${giver.name} (${giver.phone}): ${msg}`);
+      testLog(`SMS to ${giver.name} (${giver.phone}): ${msg}`,
+        { event: 'assignment', roundId: draw.id, participant: giver, receiver: receiver.name, hasLink: true });
     } else {
       try {
         await sendToParticipant(giver, msg, 'assignment');
@@ -343,18 +355,20 @@ app.post('/api/admin/:token/participants', async (req, res) => {
     const acceptUrl = roundLink(draw.slug, participantToken);
     let smsFailed = false;
     if (draw.is_test) {
-      testLog(`Invite SMS to ${name} (${normalised}): ${inviteMessage(draw.owner_name, draw.name, acceptUrl)}`);
+      testLog(`Invite SMS to ${name} (${normalised}): ${inviteMessage(draw.owner_name, draw.name, acceptUrl)}`,
+        { event: 'invite', roundId: draw.id, participant: { id: newId, name, phone: normalised }, organiser: draw.owner_name, hasTitle: true, hasLink: true });
     } else {
       try { await sendToParticipant({ id: newId, phone: normalised, draw_id: draw.id }, inviteMessage(draw.owner_name, draw.name, acceptUrl), 'invite'); }
       catch { smsFailed = true; }
     }
     res.json({ success: true, status: blocked ? 'declined' : 'pending', smsFailed });
   } else {
-    await db.execute({
+    const { lastInsertRowid } = await db.execute({
       sql: 'INSERT INTO participants (draw_id, name, phone, token, status, token_expires_at) VALUES (?, ?, ?, ?, ?, ?)',
       args: [draw.id, name.trim(), normalised, participantToken, 'confirmed', expiry],
     });
-    testLog(`Added SMS to ${name} (${normalised}): ${addedMessage(draw.owner_name, draw.name)}`);
+    testLog(`Added SMS to ${name} (${normalised}): ${addedMessage(draw.owner_name, draw.name)}`,
+      { event: 'added', roundId: draw.id, participant: { id: lastInsertRowid, name, phone: normalised }, organiser: draw.owner_name, hasTitle: true });
     res.json({ success: true, status: 'confirmed', smsFailed: false });
   }
 });
@@ -393,7 +407,8 @@ app.post('/api/admin/:token/participants/:id/notify', async (req, res) => {
 
   const viewUrl = roundLink(draw.slug, p.token);
   if (draw.is_test) {
-    testLog(`Resend assignment to ${p.name}: ${assignmentMessage(p.receiver_name, viewUrl)}`);
+    testLog(`Resend assignment to ${p.name}: ${assignmentMessage(p.receiver_name, viewUrl)}`,
+      { event: 'resend assignment', roundId: draw.id, participant: p, receiver: p.receiver_name, hasLink: true });
   } else {
     try { await sendToParticipant(p, assignmentMessage(p.receiver_name, viewUrl), 'assignment_resent'); }
     catch (err) { return res.status(smsStatus(err)).json({ error: 'Could not send SMS.' }); }
@@ -416,7 +431,8 @@ app.post('/api/admin/:token/participants/:id/resend', async (req, res) => {
 
   const acceptUrl = roundLink(draw.slug, participant.token);
   if (draw.is_test) {
-    testLog(`Resend invite to ${participant.name} (${participant.phone}): ${inviteMessage(draw.owner_name, draw.name, acceptUrl)}`);
+    testLog(`Resend invite to ${participant.name} (${participant.phone}): ${inviteMessage(draw.owner_name, draw.name, acceptUrl)}`,
+      { event: 'resend invite', roundId: draw.id, participant, organiser: draw.owner_name, hasTitle: true, hasLink: true });
   } else {
     try { await sendToParticipant(participant, inviteMessage(draw.owner_name, draw.name, acceptUrl), 'invite_resent'); }
     catch (err) { return res.status(smsStatus(err)).json({ error: 'Could not send SMS.' }); }
@@ -500,7 +516,8 @@ app.post('/api/draws/:slug/check-invite', async (req, res) => {
 
   const acceptUrl = roundLink(draw.slug, participant.token);
   if (draw.is_test) {
-    testLog(`check-invite resend to ${participant.name} (${normalised}): ${inviteMessage(draw.owner_name, draw.name, acceptUrl)}`);
+    testLog(`check-invite resend to ${participant.name} (${normalised}): ${inviteMessage(draw.owner_name, draw.name, acceptUrl)}`,
+      { event: 'resend invite (check-invite)', roundId: draw.id, participant, organiser: draw.owner_name, hasTitle: true, hasLink: true });
   } else {
     try { await sendToParticipant(participant, inviteMessage(draw.owner_name, draw.name, acceptUrl), 'check_invite', clientIp(req)); }
     catch (err) { return res.status(smsStatus(err)).json({ error: 'Could not send SMS.' }); }

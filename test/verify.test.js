@@ -200,12 +200,67 @@ describe('app admins', () => {
     } finally { process.env.ADMIN_PHONES = prev; }
   });
 
-  it('test messages stay out of the live log', async () => {
+  it('test messages stay out of the live log, except as a masked line', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    // Runs one test round's messages as the live site would and returns what was logged.
+    const logged = async (env, value, mode, act) => {
+      for (const t of ['assignments', 'participants', 'draws']) await db.execute(`DELETE FROM ${t}`);
+      await round({ mode, test: 1 });
+      await db.execute("UPDATE draws SET name = 'Bürowichteln', owner_name = 'Olivia'");
+      log.mockClear();
+      const prev = process.env[env];
+      process.env[env] = value;
+      try { await act(); } finally {
+        if (prev === undefined) delete process.env[env]; else process.env[env] = prev;
+      }
+      return log.mock.calls.map(c => c.join(' '));
+    };
+    const ok = async (request) => expect((await request).status).toBe(200);
+    const resend = async (what) => ok(post(`/api/admin/admin/participants/${(await people())[0].id}/${what}`));
+
+    for (const [env, value] of [['AWS_LAMBDA_FUNCTION_NAME', 'server'], ['NODE_ENV', 'production']]) {
+      const invites = await logged(env, value, 'strict', async () => {
+        await ok(add());
+        await resend('resend');
+        await ok(post('/api/draws/slug/check-invite', { phone: PHONE }));
+      });
+      const [{ id }] = await people();
+      const rest = `round 1, participant ${id}, to A*** (+41 *** 01), from O***, title [hidden], [link hidden]`;
+      expect(invites).toEqual(['invite', 'resend invite', 'resend invite (check-invite)'].map(e => `[TEST] ${e}: ${rest}`));
+
+      const draws = await logged(env, value, 'relaxed', async () => {
+        await ok(add());
+        await ok(add('Bruno', '+41791000002'));
+        await ok(post('/api/admin/admin/draw'));
+        await resend('notify');
+      });
+      const [a, b] = (await people()).map(p => p.id);
+      const anna = `round 1, participant ${a}, to A*** (+41 *** 01)`;
+      const bruno = `round 1, participant ${b}, to B*** (+41 *** 02)`;
+      expect(draws.sort()).toEqual([
+        `[TEST] added: ${anna}, from O***, title [hidden]`,
+        `[TEST] added: ${bruno}, from O***, title [hidden]`,
+        `[TEST] assignment: ${anna}, receiver B***, [link hidden]`,
+        `[TEST] assignment: ${bruno}, receiver A***, [link hidden]`,
+        `[TEST] resend assignment: ${anna}, receiver B***, [link hidden]`,
+      ].sort());
+
+      const all = [...invites, ...draws].join('\n');
+      const secrets = ['Anna', 'Bruno', 'Olivia', 'Bürowichteln', '791000', '#k=', 'http', ...(await people()).map(p => p.token)];
+      for (const secret of secrets) expect(all).not.toContain(secret);
+    }
+    log.mockRestore();
+  });
+
+  it('local development logs test messages in full', async () => {
     await round({ test: 1 });
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-    process.env.AWS_LAMBDA_FUNCTION_NAME = 'server';
-    try { await add(); } finally { delete process.env.AWS_LAMBDA_FUNCTION_NAME; }
-    expect(log).not.toHaveBeenCalled();
+    await add();
+    const [p] = await people();
+    expect(log).toHaveBeenCalledWith(expect.stringContaining(`Added SMS to Anna (${PHONE})`));
+    await db.execute("UPDATE draws SET invite_mode = 'strict'");
+    await add('Bruno', '+41791000002');
+    expect(log.mock.calls.at(-1)[0]).toContain(`#k=${(await people()).find(x => x.id !== p.id).token}`);
     log.mockRestore();
   });
 });
