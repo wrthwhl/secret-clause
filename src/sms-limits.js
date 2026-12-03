@@ -1,6 +1,6 @@
 import { BlockList, isIP } from 'net';
 import { db } from './db.js';
-import { normalisePhone } from './phone.js';
+import { normalisePhone } from '../public/phone.js';
 
 // Every SMS asks for a slot here first. Slots live in the database, because serverless instances share no memory.
 
@@ -19,7 +19,8 @@ const RESEND_EVENTS = ['invite_resent', 'assignment_resent', 'check_invite'];
 const ORGANISER_EVENTS = ['invite', 'added', 'invite_resent', 'assignment_resent'];
 
 export class SmsLimitError extends Error {
-  constructor() { super('Could not send SMS.'); }
+  // daily: waiting a few minutes won't help
+  constructor(daily = false) { super('Could not send SMS.'); this.daily = daily; }
 }
 
 // One key per phone, so spelling can't get around a limit.
@@ -79,5 +80,12 @@ export async function takeSmsSlot(event, { phone, drawId = null, ip = null }) {
     sql: `INSERT INTO sms_slots (event, phone, draw_id, ip) SELECT ?, ?, ?, ? WHERE ${where.join(' AND ')}`,
     args,
   });
-  if (!rowsAffected) throw new SmsLimitError();
+  if (!rowsAffected) {
+    const { rows: [n] } = await db.execute({
+      sql: `SELECT COUNT(*) AS total, COALESCE(SUM(event = 'otp' AND phone = ?), 0) AS codes
+            FROM sms_slots WHERE created_at > datetime('now', '-1 day')`,
+      args: [key],
+    });
+    throw new SmsLimitError(Number(n.total) >= dailyLimit() || (event === 'otp' && Number(n.codes) >= 10));
+  }
 }

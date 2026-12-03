@@ -182,7 +182,7 @@
         <span style="font-size:0.75rem;color:var(--muted)" data-i18n="home_passphrase_hint"></span>
       </div>
 
-      <label class="test-toggle" for="isTest">
+      <label class="test-toggle" for="isTest" id="testField" hidden>
         <input type="checkbox" id="isTest">
         <span class="test-label" data-i18n="home_test"></span>
       </label>
@@ -228,6 +228,7 @@
   fetch('/api/my-draws').then(r => r.ok ? r.json() : null).then(data => {
     if (!data) return;
     loggedInPhone = data.phone;
+    $('testField').hidden = !data.isAppAdmin;
     $('ownerPhoneField').style.display = 'none';
     $('ownerLinked').textContent = t('home_linked_to').replace('{phone}', data.phone);
     $('ownerLinked').style.display = '';
@@ -245,7 +246,7 @@
   async function postJson(url, body) {
     const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const data = await r.json();
-    if (!r.ok) throw new Error(data.error);
+    if (!r.ok) throw new Error(errorText(data));
     return data;
   }
 
@@ -254,7 +255,7 @@
       name: $('drawName').value.trim(),
       ownerName: $('ownerName').value.trim(),
       phone: $('ownerPhone').value.trim(),
-      isTest: $('isTest').checked,
+      isTest: !$('testField').hidden && $('isTest').checked,
       inviteMode: inviteMode(),
       autoDraw: inviteMode() === 'strict' && $('autoDraw').checked,
       creationSecret: $('creationSecret').value,
@@ -266,6 +267,8 @@
     const form = readForm();
     if (!form.name || !form.ownerName) return showMsg('msg', 'error', t('home_fill_both'));
     if (!loggedInPhone && !form.phone) return showMsg('msg', 'error', t('home_phone_required'));
+    const invalid = loggedInPhone ? null : await phoneError(form.phone);
+    if (invalid) return showMsg('msg', 'error', invalid);
 
     btn.disabled = true;
     $('msg').textContent = '';

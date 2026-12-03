@@ -132,7 +132,10 @@ describe('through the app', () => {
   it('a draw over the limit is saved, and lists who got no SMS', async () => {
     await db.execute("INSERT INTO draws (id, name, slug, admin_token, owner_name) VALUES (1, 'R', 'slug', 'admin', 'O')");
     for (const n of [1, 2, 3]) {
-      await request(app).post('/api/draws/slug/join').send({ name: `P${n}`, phone: `+4179100000${n}` });
+      await db.execute({
+        sql: "INSERT INTO participants (draw_id, name, phone, token, token_expires_at) VALUES (1, 'P', ?, ?, '2099-01-01')",
+        args: [`+4179100000${n}`, `token${n}`],
+      });
     }
     process.env.SMS_DAILY_LIMIT = '2';
     const r = await request(app).post('/api/admin/admin/draw').send();
@@ -140,6 +143,18 @@ describe('through the app', () => {
     expect(r.body.smsFailed).toHaveLength(1);
     expect(sendSms).toHaveBeenCalledTimes(2);
     expect((await db.execute('SELECT * FROM assignments')).rows).toHaveLength(3);
+  });
+
+  it('says when to try again', async () => {
+    for (let i = 0; i < 10; i++) {
+      await take('otp');
+      if (i < 9) await passTime(11);
+    }
+    const r = await request(app).post('/api/owner/otp/request').send({ phone: PHONE });
+    expect(r.body.code).toBe('codes_daily');
+    await db.execute('DELETE FROM sms_slots');
+    for (let i = 0; i < 3; i++) await take('otp');
+    expect((await request(app).post('/api/owner/otp/request').send({ phone: PHONE })).body.code).toBeUndefined();
   });
 
   it('login codes stop at 3', async () => {

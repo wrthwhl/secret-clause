@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
 import request from 'supertest';
 import { db, initDb, unifyPhones } from '../src/db.js';
-import { normalisePhone } from '../src/phone.js';
+import { normalisePhone, isValidPhone } from '../public/phone.js';
 
 vi.mock('../src/sms.js', async (importOriginal) => {
   const mod = await importOriginal();
@@ -40,10 +40,17 @@ describe('normalisePhone', () => {
   it('leaves nonsense alone', () => expect(normalisePhone('abc')).toBe('abc'));
 });
 
+describe('isValidPhone', () => {
+  it.each(['079 100 00 01', '+41791000001', '+49 171 2345678'])('accepts %s', (p) => expect(isValidPhone(p)).toBe(true));
+  it.each(['079123547', '079 100 00 012', '+4179100000', '+410000', 'abc', '', '+0123456789', '0171 23456789'])('rejects %s', (p) => {
+    expect(isValidPhone(p)).toBe(false);
+  });
+});
+
 describe('in the app', () => {
   it('finds a person however the number is typed', async () => {
     await round();
-    await request(app).post('/api/draws/slug1/join').send({ name: 'Alice', phone: PHONE });
+    await person(1, 1, PHONE);
     const again = await request(app).post('/api/draws/slug1/join').send({ name: 'Alice', phone: '079 100 00 01' });
     expect(again.status).toBe(409);
     expect((await request(app).post('/api/admin/admin1/participants').send({ name: 'A', phone: '0041791000001' })).status).toBe(409);

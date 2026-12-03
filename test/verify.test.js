@@ -1,0 +1,211 @@
+import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
+import request from 'supertest';
+import { db, initDb } from '../src/db.js';
+
+vi.mock('../src/sms.js', async (importOriginal) => {
+  const mod = await importOriginal();
+  return { ...mod, sendSms: vi.fn().mockResolvedValue({}) };
+});
+const { sendSms } = await import('../src/sms.js');
+const { default: app } = await import('../src/app.js');
+
+const PHONE = '+41791000001';
+const ADMIN = '+41700000000';
+
+beforeAll(initDb);
+beforeEach(async () => {
+  for (const t of ['sms_slots', 'sms_blocks', 'sms_log', 'owner_otps', 'owner_sessions', 'assignments', 'participants', 'draws']) {
+    await db.execute(`DELETE FROM ${t}`);
+  }
+  vi.clearAllMocks();
+});
+
+const round = ({ mode = 'relaxed', test = 0, auto = 0 } = {}) => db.execute({
+  sql: "INSERT INTO draws (id, name, slug, admin_token, owner_name, invite_mode, is_test, auto_draw) VALUES (1, 'R', 'slug', 'admin', 'O', ?, ?, ?)",
+  args: [mode, test, auto],
+});
+const post = (path, body, cookie) => {
+  const r = request(app).post(path);
+  return (cookie ? r.set('Cookie', cookie) : r).send(body);
+};
+const people = async () => (await db.execute('SELECT * FROM participants ORDER BY id')).rows;
+const latestCode = async () => (await db.execute('SELECT code FROM owner_otps ORDER BY id DESC LIMIT 1')).rows[0].code;
+const cookieOf = (r) => r.headers['set-cookie'].find(c => c.startsWith('sc_owner=')).split(';')[0];
+const add = (name = 'Anna', phone = PHONE) => post('/api/admin/admin/participants', { name, phone });
+const askCode = (phone = PHONE) => post('/api/draws/slug/join/code', { name: 'Me', phone });
+const join = (code, phone = PHONE, cookie) => post('/api/draws/slug/join', { name: 'Me', phone, code }, cookie);
+async function login(phone) {
+  await post('/api/owner/otp/request', { phone });
+  return cookieOf(await post('/api/owner/otp/verify', { phone, code: await latestCode() }));
+}
+// Opens the link in the latest SMS, as its receiver would.
+async function openLink() {
+  const token = sendSms.mock.calls.at(-1)[1].match(/#k=([\w-]+)/)[1];
+  return cookieOf(await post('/api/r/slug/session', { token }));
+}
+
+describe('joining by link', () => {
+  it('needs the code from the SMS, and logs in', async () => {
+    await round();
+    expect((await askCode('079 100 00 01')).body).toMatchObject({ needsCode: true });
+    expect(await people()).toHaveLength(0);
+    const r = await join(await latestCode());
+    expect(r.status).toBe(200);
+    expect(await people()).toMatchObject([{ name: 'Me', phone: PHONE, status: 'confirmed' }]);
+    expect((await request(app).get('/api/r/slug').set('Cookie', cookieOf(r))).body.participant.status).toBe('confirmed');
+  });
+
+  it('refuses no code, a wrong code and a code for another phone', async () => {
+    await round();
+    await askCode();
+    const code = await latestCode();
+    expect((await join(undefined)).status).toBe(401);
+    expect((await join(123456)).status).toBe(401);
+    expect((await join(code === '000000' ? '111111' : '000000')).status).toBe(401);
+    expect((await join(code, '+41791000002')).status).toBe(401);
+    expect(await people()).toHaveLength(0);
+  });
+
+  it('a link login for one round is not proof enough to skip the code elsewhere', async () => {
+    await round();
+    await add();
+    const cookie = await openLink();
+    expect((await join(undefined, PHONE, cookie)).status).toBe(401);
+  });
+
+  it('adds a person once, even when sent twice at once', async () => {
+    await round();
+    const cookie = await login(PHONE);
+    const r = await Promise.all([join(undefined, PHONE, cookie), join(undefined, PHONE, cookie), join(undefined, PHONE, cookie)]);
+    expect(r.filter(x => x.status === 200)).toHaveLength(1);
+    expect(await people()).toHaveLength(1);
+  });
+
+  it('confirms someone the organiser already added, keeping the name', async () => {
+    await round();
+    await add('Anna');
+    await askCode();
+    expect((await join(await latestCode())).status).toBe(200);
+    expect(await people()).toMatchObject([{ name: 'Anna', status: 'confirmed' }]);
+  });
+
+  it('is refused before any SMS if the number or round is wrong', async () => {
+    await round();
+    expect((await askCode('079123547')).body.code).toBe('invalid_phone');
+    await db.execute("UPDATE draws SET drawn_at = datetime('now')");
+    expect((await askCode()).status).toBe(409);
+    expect(sendSms).not.toHaveBeenCalled();
+  });
+
+  it('needs no code in test rounds', async () => {
+    await round({ test: 1 });
+    expect((await askCode()).body.needsCode).toBe(false);
+    expect((await join()).status).toBe(200);
+    expect(sendSms).not.toHaveBeenCalled();
+  });
+});
+
+describe('added by the organiser', () => {
+  it('must accept in an open round too, and can be sent the invitation again', async () => {
+    await round();
+    expect((await add()).body.status).toBe('pending');
+    await db.execute('DELETE FROM sms_slots');
+    const [p] = await people();
+    expect((await post(`/api/admin/admin/participants/${p.id}/resend`)).status).toBe(200);
+    expect((await post('/api/r/slug/accept', {}, await openLink())).status).toBe(200);
+    expect((await people())[0].status).toBe('confirmed');
+  });
+
+  it('is refused with an impossible number', async () => {
+    await round();
+    expect((await add('Anna', '079123547')).body.code).toBe('invalid_phone');
+  });
+});
+
+describe("This isn't me", () => {
+  it('removes access, tells the organiser and stops SMS, even when added again', async () => {
+    await round();
+    await add();
+    const cookie = await openLink();
+    const oldToken = (await people())[0].token;
+    expect((await post('/api/r/slug/decline', {}, cookie)).status).toBe(200);
+
+    expect((await request(app).get('/api/r/slug').set('Cookie', cookie)).status).toBe(401);
+    expect((await post('/api/r/slug/session', { token: oldToken })).status).toBe(404);
+    expect((await request(app).get('/api/admin/admin')).body.participants[0].status).toBe('declined');
+
+    const [p] = await people();
+    await request(app).delete(`/api/admin/admin/participants/${p.id}`);
+    sendSms.mockClear();
+    expect((await add()).body).toMatchObject({ status: 'declined', smsFailed: true });
+    expect((await askCode()).status).toBe(429);
+    expect(sendSms).not.toHaveBeenCalled();
+  });
+
+  it('a wrong number is not drawn and does not let auto-draw start', async () => {
+    await round({ mode: 'strict', auto: 1 });
+    await add();
+    await post('/api/r/slug/decline', {}, await openLink());
+    let cookie;
+    for (const n of [2, 3, 4]) {
+      await add(`P${n}`, `+4179100000${n}`);
+      cookie = await openLink();
+      await post('/api/r/slug/accept', {}, cookie);
+    }
+    const drawn = async () => (await db.execute('SELECT drawn_at FROM draws')).rows[0].drawn_at;
+    expect(await drawn()).toBe(null);
+    expect((await post('/api/admin/admin/draw')).status).toBe(200);
+    expect((await db.execute('SELECT * FROM assignments')).rows).toHaveLength(3);
+  });
+
+  it('is only for open invitations', async () => {
+    await round();
+    await add();
+    const cookie = await openLink();
+    await post('/api/r/slug/accept', {}, cookie);
+    expect((await post('/api/r/slug/decline', {}, cookie)).status).toBe(409);
+    await db.execute("UPDATE draws SET drawn_at = datetime('now')");
+    expect((await post('/api/r/slug/decline', {}, cookie)).status).toBe(410);
+    expect((await post('/api/r/slug/decline')).status).toBe(401);
+  });
+
+  it('someone logged in with that number can still join, under their own name', async () => {
+    await round();
+    await add('Anna');
+    await post('/api/r/slug/decline', {}, await openLink());
+    await db.execute('DELETE FROM sms_slots');
+    expect((await join(undefined, PHONE, await login(PHONE))).status).toBe(200);
+    expect(await people()).toMatchObject([{ name: 'Me', status: 'confirmed' }]);
+  });
+});
+
+describe('app admins', () => {
+  const create = async (phone) => post('/api/draws', { name: 'T', ownerName: 'O', isTest: true }, await login(phone));
+  it('alone can create test rounds, whatever the page shows', async () => {
+    expect((await create(ADMIN)).status).toBe(200);
+    expect((await create(PHONE)).status).toBe(403);
+    const me = async (phone) => (await request(app).get('/api/my-draws').set('Cookie', await login(phone))).body.isAppAdmin;
+    expect(await me(ADMIN)).toBe(true);
+    expect(await me(PHONE)).toBe(false);
+  });
+
+  it('are nobody when the list is empty', async () => {
+    const prev = process.env.ADMIN_PHONES;
+    try {
+      for (const v of [undefined, '', ' , ']) {
+        await db.execute('DELETE FROM sms_slots');
+        if (v === undefined) delete process.env.ADMIN_PHONES; else process.env.ADMIN_PHONES = v;
+        expect((await create(ADMIN)).status).toBe(403);
+      }
+    } finally { process.env.ADMIN_PHONES = prev; }
+  });
+
+  it('test messages stay out of the live log', async () => {
+    await round({ test: 1 });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    process.env.AWS_LAMBDA_FUNCTION_NAME = 'server';
+    try { await add(); } finally { delete process.env.AWS_LAMBDA_FUNCTION_NAME; }
+    expect(log).not.toHaveBeenCalled();
+    log.mockRestore();
+  });
+});

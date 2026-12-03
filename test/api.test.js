@@ -20,6 +20,7 @@ afterEach(async () => {
   await db.batch([
     { sql: 'DELETE FROM sms_log', args: [] },
     { sql: 'DELETE FROM sms_slots', args: [] },
+    { sql: 'DELETE FROM sms_blocks', args: [] },
     { sql: 'DELETE FROM owner_otps', args: [] },
     { sql: 'DELETE FROM owner_sessions', args: [] },
     { sql: 'DELETE FROM otps', args: [] },
@@ -68,6 +69,12 @@ async function addViaAdmin(adminToken, name, phone) {
     .post(`/api/admin/${adminToken}/participants`)
     .send({ name, phone });
   expect(r.status).toBe(200);
+  // Stands in for accepting through the SMS link; invite-only rounds test that themselves.
+  await db.execute({
+    sql: `UPDATE participants SET status = 'confirmed', invite_token = NULL
+          WHERE phone = ? AND draw_id IN (SELECT id FROM draws WHERE admin_token = ? AND invite_mode = 'relaxed')`,
+    args: [phone, adminToken],
+  });
   return r.body;
 }
 
@@ -168,15 +175,15 @@ describe('GET /api/admin/:token', () => {
 // ── Relaxed mode ───────────────────────────────────────────────────────────
 
 describe('Relaxed mode: admin-add', () => {
-  it('adds participant as confirmed and sends addedMessage SMS', async () => {
+  it('adds participant as pending and sends an invitation', async () => {
     const { adminToken } = await createDraw({ inviteMode: 'relaxed' });
     const result = await addViaAdmin(adminToken, 'Alice', '+41791000001');
 
-    expect(result.status).toBe('confirmed');
+    expect(result.status).toBe('pending');
     expect(sendSms).toHaveBeenCalledOnce();
     const [toArg, bodyArg] = sendSms.mock.calls[0];
     expect(toArg).toBe('+41791000001');
-    expect(bodyArg).toContain('hinzugefügt');
+    expect(bodyArg).toMatch(/\/r\/[a-z0-9_-]{8}#k=/);
   });
 
   it('rejects duplicate phone in same draw', async () => {
@@ -203,12 +210,13 @@ describe('Relaxed mode: admin-add', () => {
 });
 
 describe('Relaxed mode: self-join', () => {
-  it('participant self-joins → confirmed, no SMS sent', async () => {
+  it('someone logged in with that number joins without a code', async () => {
     const { adminToken } = await createDraw({ inviteMode: 'relaxed' });
     const draw = await getAdminDraw(adminToken);
 
     const r = await request(app)
       .post(`/api/draws/${draw.slug}/join`)
+      .set('Cookie', await organiserCookie('+41791000002'))
       .send({ name: 'Bob', phone: '+41791000002' });
     expect(r.status).toBe(200);
     expect(sendSms).not.toHaveBeenCalled();
@@ -700,7 +708,7 @@ describe('SMS log', () => {
     expect(draw.participants[0].smsLog[0].sent_at).toBeTruthy();
   });
 
-  it('logs added, assignment, assignment_resent and otp in relaxed mode', async () => {
+  it('logs invite, assignment, assignment_resent and otp in relaxed mode', async () => {
     const { adminToken } = await createDraw({ inviteMode: 'relaxed' });
     await addViaAdmin(adminToken, 'Alice', '+41791000001');
     await addViaAdmin(adminToken, 'Bob', '+41791000002');
@@ -712,8 +720,8 @@ describe('SMS log', () => {
     await request(app).post('/api/owner/otp/request').send({ phone: '+41791000001' });
 
     draw = await getAdminDraw(adminToken);
-    expect(events(draw, 'Alice')).toEqual(['added', 'assignment', 'assignment_resent', 'otp']);
-    expect(events(draw, 'Bob')).toEqual(['added', 'assignment']);
+    expect(events(draw, 'Alice')).toEqual(['invite', 'assignment', 'assignment_resent', 'otp']);
+    expect(events(draw, 'Bob')).toEqual(['invite', 'assignment']);
   });
 
   it('records failed sends and tells the admin right away', async () => {
@@ -724,7 +732,7 @@ describe('SMS log', () => {
 
     const draw = await getAdminDraw(adminToken);
     expect(draw.participants).toHaveLength(1);
-    expect(draw.participants[0].smsLog).toEqual([expect.objectContaining({ event: 'added', status: 'failed', error: 'boom' })]);
+    expect(draw.participants[0].smsLog).toEqual([expect.objectContaining({ event: 'invite', status: 'failed', error: 'boom' })]);
   });
 
   it('stores the Twilio error code with a failed send', async () => {
@@ -1128,7 +1136,7 @@ describe('Unified login: my-draws for organisers and participants', () => {
     await addViaAdmin(adminToken, 'Anna', '+41791000001');
     await loginAs('+41791000001');
     const draw = await getAdminDraw(adminToken);
-    expect(draw.participants[0].smsLog.map(e => e.event)).toEqual(['added', 'otp']);
+    expect(draw.participants[0].smsLog.map(e => e.event)).toEqual(['invite', 'otp']);
   });
 
   it('pages live under /draws, and old addresses redirect there', async () => {

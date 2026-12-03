@@ -206,6 +206,7 @@ input::placeholder { color: var(--muted); opacity: 0.55; }
 .text-btn:hover { color: var(--fg); }
 .text-btn:disabled { opacity: 0.5; cursor: default; text-decoration: none; }
 .row-links { display: flex; justify-content: space-between; margin-top: 0.75rem; }
+.row-links[hidden] { display: none; }
 
 /* Inline outline icon, takes the surrounding text colour */
 .ico { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -0.14em; flex-shrink: 0; }

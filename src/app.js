@@ -8,7 +8,7 @@ import { db, tokenExpiry } from './db.js';
 import { nanoid } from 'nanoid';
 import { drawAssignments, isValidDraw } from './draw.js';
 import { sendSms, assignmentMessage, otpMessage, inviteMessage, addedMessage } from './sms.js';
-import { normalisePhone } from './phone.js';
+import { normalisePhone, isValidPhone } from '../public/phone.js';
 import { takeSmsSlot, clientIp, SmsLimitError } from './sms-limits.js';
 
 const app = express();
@@ -31,6 +31,7 @@ async function logSms(participantId, event, status, error = null) {
 // recorded only if it's one the person hasn't had yet: a blocked resend must not look like a lost message.
 async function sendToParticipant(participant, body, event, ip = null) {
   const { id, phone, draw_id: drawId } = participant;
+  if (await isBlocked(drawId, phone)) throw new SmsLimitError();
   try {
     await takeSmsSlot(event, { phone, drawId, ip });
   } catch (err) {
@@ -53,6 +54,24 @@ async function sendToParticipant(participant, body, event, ip = null) {
 // Over a limit, the answer is 429 ("not now"); any other failure is a 500.
 const smsStatus = (err) => (err instanceof SmsLimitError ? 429 : 500);
 
+async function isBlocked(drawId, phone) {
+  const { rows } = await db.execute({ sql: 'SELECT 1 FROM sms_blocks WHERE draw_id = ? AND phone = ?', args: [drawId, phone] });
+  return rows.length > 0;
+}
+
+const invalidPhone = (res) => res.status(400).json({ error: 'Please check the phone number.', code: 'invalid_phone' });
+
+// App admins: the phones in ADMIN_PHONES (comma-separated), with a full login. Nobody if it isn't set.
+const isAppAdmin = (phone) => !!phone
+  && (process.env.ADMIN_PHONES ?? '').split(',').some(p => p.trim() && normalisePhone(p) === phone);
+
+// Test rounds print their messages instead of sending them, but never on the live site: they hold names,
+// numbers and private links.
+function testLog(message) {
+  if (process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.NODE_ENV === 'production') return;
+  console.log(`[TEST] ${message}`);
+}
+
 async function ownsADraw(phone) {
   if (!phone) return false;
   const { rows } = await db.execute({ sql: 'SELECT 1 FROM draws WHERE owner_phone = ? LIMIT 1', args: [phone] });
@@ -60,14 +79,14 @@ async function ownsADraw(phone) {
 }
 
 async function isParticipantAnywhere(phone) {
-  const { rows } = await db.execute({ sql: 'SELECT 1 FROM participants WHERE phone = ? LIMIT 1', args: [phone] });
+  const { rows } = await db.execute({ sql: "SELECT 1 FROM participants WHERE phone = ? AND status <> 'declined' LIMIT 1", args: [phone] });
   return rows.length > 0;
 }
 
 // Participant rows that should show a login-code SMS in their round's history (real rounds only).
 async function participantIdsForLog(phone) {
   const { rows } = await db.execute({
-    sql: 'SELECT p.id FROM participants p JOIN draws d ON d.id = p.draw_id WHERE p.phone = ? AND d.is_test = 0',
+    sql: "SELECT p.id FROM participants p JOIN draws d ON d.id = p.draw_id WHERE p.phone = ? AND p.status <> 'declined' AND d.is_test = 0",
     args: [phone],
   });
   return rows.map(r => Number(r.id));
@@ -146,7 +165,7 @@ async function runDraw(draw, { auto = false } = {}) {
   // same condition inside one write transaction, so only the first one saves anything.
   const open = `EXISTS (SELECT 1 FROM draws d WHERE d.id = ? AND d.drawn_at IS NULL${auto
     ? ` AND d.auto_draw = 1
-        AND NOT EXISTS (SELECT 1 FROM participants p WHERE p.draw_id = d.id AND p.status = 'pending')
+        AND NOT EXISTS (SELECT 1 FROM participants p WHERE p.draw_id = d.id AND p.status <> 'confirmed')
         AND (SELECT COUNT(*) FROM participants p WHERE p.draw_id = d.id) = ${participants.length}`
     : ''})`;
   const stmts = result.map(({ giverId, receiverId }) => ({
@@ -159,7 +178,7 @@ async function runDraw(draw, { auto = false } = {}) {
 
   const participantMap = Object.fromEntries(participants.map(p => [p.id, p]));
   const errors = [];
-  const testLog = [];
+  const testResults = [];
 
   await Promise.allSettled(result.map(async ({ giverId, receiverId }) => {
     const giver = participantMap[giverId];
@@ -168,8 +187,8 @@ async function runDraw(draw, { auto = false } = {}) {
     const msg = assignmentMessage(receiver.name, roundLink(draw.slug, giver.token));
 
     if (draw.is_test) {
-      testLog.push({ giver: giver.name, receiver: receiver.name, viewUrl });
-      console.log(`[TEST] SMS to ${giver.name} (${giver.phone}): ${msg}`);
+      testResults.push({ giver: giver.name, receiver: receiver.name, viewUrl });
+      testLog(`SMS to ${giver.name} (${giver.phone}): ${msg}`);
     } else {
       try {
         await sendToParticipant(giver, msg, 'assignment');
@@ -179,7 +198,7 @@ async function runDraw(draw, { auto = false } = {}) {
     }
   }));
 
-  return { status: 200, success: true, smsFailed: errors, testLog: draw.is_test ? testLog : undefined };
+  return { status: 200, success: true, smsFailed: errors, testLog: draw.is_test ? testResults : undefined };
 }
 
 // Draws if the round is invite-only, auto-draw is on and everyone has confirmed. Returns whether it drew.
@@ -188,7 +207,7 @@ async function maybeAutoDraw(drawId) {
   try {
     const { rows } = await db.execute({
       sql: `SELECT * FROM draws WHERE id = ? AND invite_mode = 'strict' AND auto_draw = 1 AND drawn_at IS NULL
-            AND NOT EXISTS (SELECT 1 FROM participants WHERE draw_id = draws.id AND status = 'pending')`,
+            AND NOT EXISTS (SELECT 1 FROM participants WHERE draw_id = draws.id AND status <> 'confirmed')`,
       args: [drawId],
     });
     return rows.length > 0 && (await runDraw(rows[0], { auto: true })).status === 200;
@@ -213,6 +232,7 @@ app.post('/api/draws', async (req, res) => {
   if (!name?.trim() || !ownerName?.trim()) {
     return res.status(400).json({ error: 'Name and owner name are required.' });
   }
+  if (isTest && !isAppAdmin(ownerPhone)) return res.status(403).json({ error: 'Only app admins can create test rounds.' });
   const slug = nanoid(8).toLowerCase();
   const adminToken = nanoid(32);
   const mode = inviteMode === 'strict' ? 'strict' : 'relaxed';
@@ -252,7 +272,7 @@ app.get('/api/admin/:token', async (req, res) => {
     ? participants.find(p => p.phone === sessionPhone && p.status === 'confirmed')
     : null;
 
-  let testLog = null;
+  let testResults = null;
   if (draw.is_test && draw.drawn_at) {
     const { rows: assignments } = await db.execute({
       sql: `SELECT g.name AS giver, r.name AS receiver, g.token AS giver_token
@@ -262,7 +282,7 @@ app.get('/api/admin/:token', async (req, res) => {
             WHERE a.draw_id = ?`,
       args: [draw.id],
     });
-    testLog = assignments.map(a => ({
+    testResults = assignments.map(a => ({
       giver: a.giver,
       receiver: a.receiver,
       viewUrl: `${BASE_URL}/view/${a.giver_token}`,
@@ -280,7 +300,7 @@ app.get('/api/admin/:token', async (req, res) => {
     drawnAt: draw.drawn_at,
     inviteUrl: `${BASE_URL}/join/${draw.slug}`,
     participants: participants.map(p => ({ id: p.id, name: p.name, phone: p.phone, status: p.status, joined_at: p.joined_at, smsLog: smsLogByParticipant[p.id] || [] })),
-    testLog,
+    testLog: testResults,
     loggedIn: !!sessionPhone,
     myViewUrl: mine ? roundUrl(draw.slug) : null,
   });
@@ -298,6 +318,7 @@ app.post('/api/admin/:token/participants', async (req, res) => {
     return res.status(400).json({ error: 'Name and phone number are required.' });
   }
   const normalised = normalisePhone(phone);
+  if (!isValidPhone(normalised)) return invalidPhone(res);
 
   if (!draw.is_test) {
     const { rows: existing } = await db.execute({
@@ -310,36 +331,31 @@ app.post('/api/admin/:token/participants', async (req, res) => {
   const participantToken = nanoid(32);
   const expiry = tokenExpiry();
 
-  if (draw.invite_mode === 'strict') {
+  // Everyone proves their number by accepting through the link in their SMS. Test rounds send none.
+  if (draw.invite_mode === 'strict' || !draw.is_test) {
+    const blocked = await isBlocked(draw.id, normalised);
     const invToken = nanoid(32);
     const insertResult = await db.execute({
       sql: 'INSERT INTO participants (draw_id, name, phone, token, invite_token, status, token_expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      args: [draw.id, name.trim(), normalised, participantToken, invToken, 'pending', expiry],
+      args: [draw.id, name.trim(), normalised, participantToken, invToken, blocked ? 'declined' : 'pending', expiry],
     });
     const newId = Number(insertResult.lastInsertRowid);
     const acceptUrl = roundLink(draw.slug, participantToken);
     let smsFailed = false;
     if (draw.is_test) {
-      console.log(`[TEST] Invite SMS to ${name} (${normalised}): ${inviteMessage(draw.owner_name, draw.name, acceptUrl)}`);
+      testLog(`Invite SMS to ${name} (${normalised}): ${inviteMessage(draw.owner_name, draw.name, acceptUrl)}`);
     } else {
       try { await sendToParticipant({ id: newId, phone: normalised, draw_id: draw.id }, inviteMessage(draw.owner_name, draw.name, acceptUrl), 'invite'); }
       catch { smsFailed = true; }
     }
-    res.json({ success: true, status: 'pending', smsFailed });
+    res.json({ success: true, status: blocked ? 'declined' : 'pending', smsFailed });
   } else {
-    const insertResult = await db.execute({
+    await db.execute({
       sql: 'INSERT INTO participants (draw_id, name, phone, token, status, token_expires_at) VALUES (?, ?, ?, ?, ?, ?)',
       args: [draw.id, name.trim(), normalised, participantToken, 'confirmed', expiry],
     });
-    const newId = Number(insertResult.lastInsertRowid);
-    let smsFailed = false;
-    if (draw.is_test) {
-      console.log(`[TEST] Added SMS to ${name} (${normalised}): ${addedMessage(draw.owner_name, draw.name)}`);
-    } else {
-      try { await sendToParticipant({ id: newId, phone: normalised, draw_id: draw.id }, addedMessage(draw.owner_name, draw.name), 'added'); }
-      catch { smsFailed = true; }
-    }
-    res.json({ success: true, status: 'confirmed', smsFailed });
+    testLog(`Added SMS to ${name} (${normalised}): ${addedMessage(draw.owner_name, draw.name)}`);
+    res.json({ success: true, status: 'confirmed', smsFailed: false });
   }
 });
 
@@ -377,7 +393,7 @@ app.post('/api/admin/:token/participants/:id/notify', async (req, res) => {
 
   const viewUrl = roundLink(draw.slug, p.token);
   if (draw.is_test) {
-    console.log(`[TEST] Resend assignment to ${p.name}: ${assignmentMessage(p.receiver_name, viewUrl)}`);
+    testLog(`Resend assignment to ${p.name}: ${assignmentMessage(p.receiver_name, viewUrl)}`);
   } else {
     try { await sendToParticipant(p, assignmentMessage(p.receiver_name, viewUrl), 'assignment_resent'); }
     catch (err) { return res.status(smsStatus(err)).json({ error: 'Could not send SMS.' }); }
@@ -390,7 +406,6 @@ app.post('/api/admin/:token/participants/:id/resend', async (req, res) => {
   if (!rows.length) return res.status(404).json({ error: 'Draw not found.' });
   const draw = rows[0];
   if (draw.drawn_at) return res.status(409).json({ error: 'Draw already completed.' });
-  if (draw.invite_mode !== 'strict') return res.status(400).json({ error: 'Only available in strict mode.' });
 
   const { rows: pRows } = await db.execute({
     sql: "SELECT * FROM participants WHERE id = ? AND draw_id = ? AND status = 'pending'",
@@ -401,7 +416,7 @@ app.post('/api/admin/:token/participants/:id/resend', async (req, res) => {
 
   const acceptUrl = roundLink(draw.slug, participant.token);
   if (draw.is_test) {
-    console.log(`[TEST] Resend invite to ${participant.name} (${participant.phone}): ${inviteMessage(draw.owner_name, draw.name, acceptUrl)}`);
+    testLog(`Resend invite to ${participant.name} (${participant.phone}): ${inviteMessage(draw.owner_name, draw.name, acceptUrl)}`);
   } else {
     try { await sendToParticipant(participant, inviteMessage(draw.owner_name, draw.name, acceptUrl), 'invite_resent'); }
     catch (err) { return res.status(smsStatus(err)).json({ error: 'Could not send SMS.' }); }
@@ -426,7 +441,7 @@ app.post('/api/admin/:token/auto-draw', async (req, res) => {
   }
   const { rowsAffected } = await db.execute({
     sql: `UPDATE draws SET auto_draw = 1 WHERE id = ? AND drawn_at IS NULL AND (
-            EXISTS (SELECT 1 FROM participants WHERE draw_id = draws.id AND status = 'pending')
+            EXISTS (SELECT 1 FROM participants WHERE draw_id = draws.id AND status <> 'confirmed')
             OR (SELECT COUNT(*) FROM participants WHERE draw_id = draws.id) < ?)`,
     args: [draw.id, minParticipants(draw)],
   });
@@ -471,12 +486,13 @@ app.post('/api/draws/:slug/check-invite', async (req, res) => {
   const { phone } = req.body;
   if (!phone?.trim()) return res.status(400).json({ error: 'Phone required.' });
   const normalised = normalisePhone(phone);
+  if (!isValidPhone(normalised)) return invalidPhone(res);
 
   const { rows } = await db.execute({
     sql: 'SELECT * FROM participants WHERE draw_id = ? AND phone = ?',
     args: [draw.id, normalised],
   });
-  if (!rows.length) return res.json({ status: 'not_found' });
+  if (!rows.length || rows[0].status === 'declined') return res.json({ status: 'not_found' });
   const participant = rows[0];
 
   if (draw.drawn_at) return res.json({ status: 'drawn' });
@@ -484,7 +500,7 @@ app.post('/api/draws/:slug/check-invite', async (req, res) => {
 
   const acceptUrl = roundLink(draw.slug, participant.token);
   if (draw.is_test) {
-    console.log(`[TEST] check-invite resend to ${participant.name} (${normalised}): ${inviteMessage(draw.owner_name, draw.name, acceptUrl)}`);
+    testLog(`check-invite resend to ${participant.name} (${normalised}): ${inviteMessage(draw.owner_name, draw.name, acceptUrl)}`);
   } else {
     try { await sendToParticipant(participant, inviteMessage(draw.owner_name, draw.name, acceptUrl), 'check_invite', clientIp(req)); }
     catch (err) { return res.status(smsStatus(err)).json({ error: 'Could not send SMS.' }); }
@@ -492,30 +508,71 @@ app.post('/api/draws/:slug/check-invite', async (req, res) => {
   return res.json({ status: 'sent' });
 });
 
-app.post('/api/draws/:slug/join', async (req, res) => {
+// Joining by link takes two steps: ask for a code, then join with it. The code proves the number is theirs.
+async function joinChecks(req, res) {
   const { rows: drRows } = await db.execute({ sql: 'SELECT * FROM draws WHERE slug = ?', args: [req.params.slug] });
-  if (!drRows.length) return res.status(404).json({ error: 'Draw not found.' });
+  if (!drRows.length) return void res.status(404).json({ error: 'Draw not found.' });
   const draw = drRows[0];
-  if (draw.drawn_at) return res.status(409).json({ error: 'This draw has already happened.' });
-  if (draw.invite_mode === 'strict') return res.status(403).json({ error: 'This draw is by invitation only.' });
+  if (draw.drawn_at) return void res.status(409).json({ error: 'This draw has already happened.' });
+  if (draw.invite_mode === 'strict') return void res.status(403).json({ error: 'This draw is by invitation only.' });
 
   const { name, phone } = req.body;
-  if (!name?.trim() || !phone?.trim()) return res.status(400).json({ error: 'Name and phone number are required.' });
+  if (!name?.trim() || !phone?.trim()) return void res.status(400).json({ error: 'Name and phone number are required.' });
   const normalised = normalisePhone(phone);
+  if (!isValidPhone(normalised)) return void invalidPhone(res);
 
+  let existing = null;
   if (!draw.is_test) {
-    const { rows: existing } = await db.execute({
-      sql: 'SELECT id FROM participants WHERE draw_id = ? AND phone = ?',
+    const { rows } = await db.execute({
+      sql: "SELECT * FROM participants WHERE draw_id = ? AND phone = ? ORDER BY CASE status WHEN 'confirmed' THEN 0 ELSE 1 END",
       args: [draw.id, normalised],
     });
-    if (existing.length) return res.status(409).json({ error: 'This phone number is already registered.' });
+    existing = rows[0] ?? null;
+    if (existing?.status === 'confirmed') return void res.status(409).json({ error: 'This phone number is already registered.' });
+  }
+  const needsCode = !draw.is_test && (await getSessionPhone(req)) !== normalised;
+  return { draw, name: name.trim(), phone: normalised, existing, needsCode };
+}
+
+app.post('/api/draws/:slug/join/code', async (req, res) => {
+  const j = await joinChecks(req, res);
+  if (!j) return;
+  if (!j.needsCode) return res.json({ success: true, needsCode: false });
+  // Someone with this phone asked not to be texted about this round.
+  if (await isBlocked(j.draw.id, j.phone)) return res.status(429).json({ error: 'Could not send SMS.' });
+  if (await sendCode(req, res, j.phone)) res.json({ success: true, needsCode: true });
+});
+
+app.post('/api/draws/:slug/join', async (req, res) => {
+  const j = await joinChecks(req, res);
+  if (!j) return;
+  const { draw, name, phone, existing } = j;
+  if (j.needsCode) {
+    const { code } = req.body;
+    if (typeof code !== 'string' || !(await useCode(phone, code))) return res.status(401).json({ error: 'Invalid or expired code.' });
+    await startSession(res, phone);
   }
 
-  const token = nanoid(32);
-  await db.execute({
-    sql: 'INSERT INTO participants (draw_id, name, phone, token, status, token_expires_at) VALUES (?, ?, ?, ?, ?, ?)',
-    args: [draw.id, name.trim(), normalised, token, 'confirmed', tokenExpiry()],
-  });
+  let saved;
+  if (existing) {
+    // The organiser added them already. Their name stays as the organiser wrote it, unless it was someone else's.
+    saved = await db.execute({
+      sql: `UPDATE participants SET status = 'confirmed', invite_token = NULL, name = CASE status WHEN 'declined' THEN ? ELSE name END
+            WHERE id = ? AND status <> 'confirmed' AND EXISTS (SELECT 1 FROM draws WHERE id = ? AND drawn_at IS NULL)`,
+      args: [name, existing.id, draw.id],
+    });
+    await db.execute({ sql: 'DELETE FROM sms_blocks WHERE draw_id = ? AND phone = ?', args: [draw.id, phone] });
+  } else {
+    // One statement, so joining twice at once can't add a person twice.
+    saved = await db.execute({
+      sql: `INSERT INTO participants (draw_id, name, phone, token, status, token_expires_at)
+            SELECT ?, ?, ?, ?, 'confirmed', ?
+            WHERE EXISTS (SELECT 1 FROM draws WHERE id = ? AND drawn_at IS NULL)
+              AND (? OR NOT EXISTS (SELECT 1 FROM participants WHERE draw_id = ? AND phone = ?))`,
+      args: [draw.id, name, phone, nanoid(32), tokenExpiry(), draw.id, draw.is_test ? 1 : 0, draw.id, phone],
+    });
+  }
+  if (!saved.rowsAffected) return res.status(409).json({ error: 'This phone number is already registered.' });
   res.json({ success: true });
 });
 
@@ -587,10 +644,76 @@ app.get('/api/view/:token', async (req, res) => {
 
 // ── Owner login ────────────────────────────────────────────────────────────
 
+// Texts a code that proves the phone is theirs. Answers the request itself if that fails.
+async function sendCode(req, res, normalised) {
+  try {
+    await takeSmsSlot('otp', { phone: normalised, ip: clientIp(req) });
+  } catch (err) {
+    if (!(err instanceof SmsLimitError)) throw err;
+    res.status(429).json(err.daily
+      ? { error: 'Too many codes requested. Please try again tomorrow.', code: 'codes_daily' }
+      : { error: 'Too many codes requested. Please wait a few minutes.' });
+    return false;
+  }
+
+  const code = String(randomInt(100000, 1000000));
+  const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+  await db.execute({
+    sql: 'INSERT INTO owner_otps (phone, code, expires_at) VALUES (?, ?, ?)',
+    args: [normalised, code, expiresAt],
+  });
+
+  if (devLogOtp()) {
+    console.log(`[DEV_LOG_OTP] Login code for ${normalised}: ${code}`);
+    return true;
+  }
+
+  const logIds = await participantIdsForLog(normalised);
+  try {
+    await sendSms(normalised, otpMessage(code));
+  } catch (err) {
+    console.error('SMS error:', err.code ?? '', err.message);
+    const reason = `${err.code ? `${err.code}: ` : ''}${err.message || 'Unknown error'}`.slice(0, 300);
+    for (const id of logIds) await logSms(id, 'otp', 'failed', reason);
+    res.status(500).json({ error: 'Could not send SMS. Please try again.' });
+    return false;
+  }
+  for (const id of logIds) await logSms(id, 'otp', 'sent');
+  return true;
+}
+
+// Checks a code and uses it up.
+async function useCode(normalised, code) {
+  // expires_at is ISO (set from JS), so compare against an ISO timestamp, not datetime('now').
+  const { rows } = await db.execute({
+    sql: 'SELECT * FROM owner_otps WHERE phone = ? AND used_at IS NULL AND expires_at > ? ORDER BY created_at DESC, id DESC LIMIT 1',
+    args: [normalised, new Date().toISOString()],
+  });
+  if (!rows.length) return false;
+  const otp = rows[0];
+
+  // Claim one of the tries before looking at the guess: guesses sent at the same moment can't share one.
+  const claimed = await db.execute({
+    sql: 'UPDATE owner_otps SET attempts = attempts + 1 WHERE id = ? AND used_at IS NULL AND attempts < ?',
+    args: [otp.id, OWNER_OTP_MAX_ATTEMPTS],
+  });
+  if (!claimed.rowsAffected || otp.code !== code.trim()) {
+    return false;
+  }
+
+  // Using the code up is one step too, so it logs in only once.
+  const used = await db.execute({
+    sql: "UPDATE owner_otps SET used_at = datetime('now') WHERE id = ? AND used_at IS NULL", args: [otp.id],
+  });
+  if (!used.rowsAffected) return false;
+  return true;
+}
+
 app.post('/api/owner/otp/request', async (req, res) => {
   const { phone, creationSecret, forCreate } = req.body;
   if (!phone?.trim()) return res.status(400).json({ error: 'Phone number required.' });
   const normalised = normalisePhone(phone);
+  if (!isValidPhone(normalised)) return invalidPhone(res);
 
   // Only text numbers that organise or take part in a round, or that are about to create one
   // (passphrase-gated), so this endpoint can't be used to send SMS to arbitrary numbers.
@@ -603,36 +726,7 @@ app.post('/api/owner/otp/request', async (req, res) => {
     return res.json({ success: true });
   }
 
-  try {
-    await takeSmsSlot('otp', { phone: normalised, ip: clientIp(req) });
-  } catch (err) {
-    if (!(err instanceof SmsLimitError)) throw err;
-    return res.status(429).json({ error: 'Too many codes requested. Please wait a few minutes.' });
-  }
-
-  const code = String(randomInt(100000, 1000000));
-  const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
-  await db.execute({
-    sql: 'INSERT INTO owner_otps (phone, code, expires_at) VALUES (?, ?, ?)',
-    args: [normalised, code, expiresAt],
-  });
-
-  if (devLogOtp()) {
-    console.log(`[DEV_LOG_OTP] Login code for ${normalised}: ${code}`);
-    return res.json({ success: true });
-  }
-
-  const logIds = await participantIdsForLog(normalised);
-  try {
-    await sendSms(normalised, otpMessage(code));
-  } catch (err) {
-    console.error('SMS error:', err.code ?? '', err.message);
-    const reason = `${err.code ? `${err.code}: ` : ''}${err.message || 'Unknown error'}`.slice(0, 300);
-    for (const id of logIds) await logSms(id, 'otp', 'failed', reason);
-    return res.status(500).json({ error: 'Could not send SMS. Please try again.' });
-  }
-  for (const id of logIds) await logSms(id, 'otp', 'sent');
-  res.json({ success: true });
+  if (await sendCode(req, res, normalised)) res.json({ success: true });
 });
 
 app.post('/api/owner/otp/verify', async (req, res) => {
@@ -640,28 +734,7 @@ app.post('/api/owner/otp/verify', async (req, res) => {
   if (!phone?.trim() || !code?.trim()) return res.status(400).json({ error: 'Phone and code required.' });
   const normalised = normalisePhone(phone);
 
-  // expires_at is ISO (set from JS), so compare against an ISO timestamp, not datetime('now').
-  const { rows } = await db.execute({
-    sql: 'SELECT * FROM owner_otps WHERE phone = ? AND used_at IS NULL AND expires_at > ? ORDER BY created_at DESC, id DESC LIMIT 1',
-    args: [normalised, new Date().toISOString()],
-  });
-  if (!rows.length) return res.status(401).json({ error: 'Invalid or expired code.' });
-  const otp = rows[0];
-
-  // Claim one of the tries before looking at the guess: guesses sent at the same moment can't share one.
-  const claimed = await db.execute({
-    sql: 'UPDATE owner_otps SET attempts = attempts + 1 WHERE id = ? AND used_at IS NULL AND attempts < ?',
-    args: [otp.id, OWNER_OTP_MAX_ATTEMPTS],
-  });
-  if (!claimed.rowsAffected || otp.code !== code.trim()) {
-    return res.status(401).json({ error: 'Invalid or expired code.' });
-  }
-
-  // Using the code up is one step too, so it logs in only once.
-  const used = await db.execute({
-    sql: "UPDATE owner_otps SET used_at = datetime('now') WHERE id = ? AND used_at IS NULL", args: [otp.id],
-  });
-  if (!used.rowsAffected) return res.status(401).json({ error: 'Invalid or expired code.' });
+  if (!(await useCode(normalised, code))) return res.status(401).json({ error: 'Invalid or expired code.' });
   await startSession(res, normalised);
   res.json({ success: true });
 });
@@ -679,12 +752,12 @@ async function roundAccess(req, slug) {
   let participant = null;
   if (session.participantId !== null) {
     const { rows: p } = await db.execute({
-      sql: 'SELECT * FROM participants WHERE id = ? AND draw_id = ?', args: [session.participantId, draw.id],
+      sql: 'SELECT * FROM participants WHERE id = ? AND draw_id = ? AND status <> \'declined\'', args: [session.participantId, draw.id],
     });
     participant = p[0] ?? null;
   } else {
     const { rows: p } = await db.execute({
-      sql: "SELECT * FROM participants WHERE draw_id = ? AND phone = ? ORDER BY CASE status WHEN 'confirmed' THEN 0 ELSE 1 END LIMIT 1",
+      sql: "SELECT * FROM participants WHERE draw_id = ? AND phone = ? AND status <> 'declined' ORDER BY CASE status WHEN 'confirmed' THEN 0 ELSE 1 END LIMIT 1",
       args: [draw.id, session.phone],
     });
     participant = p[0] ?? null;
@@ -755,6 +828,24 @@ app.post('/api/r/:slug/accept', async (req, res) => {
   res.json({ success: true });
 });
 
+// "This isn't me": the invitation reached the wrong person. They lose access, and get no more SMS about the round.
+app.post('/api/r/:slug/decline', async (req, res) => {
+  const a = await roundAccess(req, req.params.slug);
+  if (a.status !== 200) return res.status(a.status).json({ error: 'No access.' });
+  if (!a.participant) return res.status(403).json({ error: 'No access.' });
+  if (a.draw.drawn_at) return res.status(410).json({ error: 'This draw has already happened.' });
+  const { rowsAffected } = await db.execute({
+    sql: "UPDATE participants SET status = 'declined', invite_token = NULL, token = ? WHERE id = ? AND status = 'pending'",
+    args: [nanoid(32), a.participant.id],
+  });
+  if (!rowsAffected) return res.status(409).json({ error: 'This invitation is no longer open.' });
+  await db.batch([
+    { sql: 'INSERT OR IGNORE INTO sms_blocks (draw_id, phone) VALUES (?, ?)', args: [a.draw.id, a.participant.phone] },
+    { sql: 'DELETE FROM owner_sessions WHERE participant_id = ?', args: [a.participant.id] },
+  ], 'write');
+  res.json({ success: true });
+});
+
 // Organisers reach their admin page by round, through their full login.
 app.get('/api/r/:slug/admin', async (req, res) => {
   const a = await roundAccess(req, req.params.slug);
@@ -792,7 +883,7 @@ app.get('/api/my-draws', async (req, res) => {
   const { rows: joined } = await db.execute({
     sql: `SELECT p.status, d.id, d.name, d.slug, d.drawn_at, d.created_at, d.is_test, d.invite_mode
           FROM participants p JOIN draws d ON d.id = p.draw_id
-          WHERE p.phone = ? ORDER BY CASE p.status WHEN 'confirmed' THEN 0 ELSE 1 END`,
+          WHERE p.phone = ? AND p.status <> 'declined' ORDER BY CASE p.status WHEN 'confirmed' THEN 0 ELSE 1 END`,
     args: [phone],
   });
 
@@ -822,7 +913,7 @@ app.get('/api/my-draws', async (req, res) => {
   }
 
   const draws = [...byId.values()].sort((a, b) => (b.createdAt > a.createdAt ? 1 : b.createdAt < a.createdAt ? -1 : 0));
-  res.json({ phone, draws });
+  res.json({ phone, draws, isAppAdmin: isAppAdmin(phone) });
 });
 
 // ── SPA fallbacks ──────────────────────────────────────────────────────────

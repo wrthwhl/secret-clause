@@ -90,44 +90,95 @@
       <label for="name">${t('join_your_name')}</label>
       <input type="text" id="name" placeholder="${t('join_name_ph')}" maxlength="40" autocomplete="given-name">
       <label for="phone">${t('home_your_phone')}</label>
-      <input type="tel" id="phone" placeholder="${t('join_phone_ph')}" autocomplete="tel">
-      <button class="btn btn-primary" id="joinBtn" onclick="join()">${t('join_btn')}</button>
+      <input type="tel" id="phone" placeholder="${t('join_phone_ph')}" autocomplete="tel" style="margin-bottom:0.25rem">
+      <p style="font-size:0.75rem;color:var(--muted);margin-bottom:1rem">${t('join_code_hint')}</p>
+      <div id="codeField" hidden>
+        <label for="joinCode">${t('check_code_label')}</label>
+        <input type="text" id="joinCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6">
+      </div>
+      <button class="btn btn-primary" id="joinBtn" onclick="join()">${t('join_send_code')}</button>
+      <div class="row-links" id="codeLinks" hidden>
+        <button class="text-btn" onclick="backToForm()">${t('check_back')}</button>
+        <button class="text-btn" id="resendBtn" onclick="resendCode()">${t('code_resend')}</button>
+      </div>
       <div id="msg"></div>
     `;
   }
 
+  const $ = (id) => document.getElementById(id);
+  let codeSent = false;
+
+  async function post(path, body) {
+    const r = await fetch(`/api/draws/${slug}/${path}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(errorText(data));
+    return data;
+  }
+
+  function show(kind, text) { $('msg').className = `msg msg-${kind}`; $('msg').textContent = text; }
+
+  function setCodeStep(on) {
+    codeSent = on;
+    $('name').disabled = $('phone').disabled = on;
+    $('codeField').hidden = $('codeLinks').hidden = !on;
+    $('joinBtn').textContent = t(on ? 'join_confirm' : 'join_send_code');
+    $('msg').className = $('msg').textContent = '';
+  }
+
+  function backToForm() { setCodeStep(false); }
+
+  async function resendCode() {
+    const btn = $('resendBtn');
+    btn.disabled = true;
+    try {
+      await post('join/code', { name: $('name').value.trim(), phone: $('phone').value.trim() });
+      show('success', t('code_resent'));
+    } catch (err) {
+      show('error', err.message);
+    }
+    setTimeout(() => { btn.disabled = false; }, 30000);
+  }
+
   async function join() {
-    const btn = document.getElementById('joinBtn');
-    const msg = document.getElementById('msg');
-    const name = document.getElementById('name').value.trim();
-    const phone = document.getElementById('phone').value.trim();
-    if (!name || !phone) { msg.className = 'msg msg-error'; msg.textContent = t('join_fill_both'); return; }
+    const btn = $('joinBtn');
+    if (!btn || btn.disabled) return;
+    const name = $('name').value.trim();
+    const phone = $('phone').value.trim();
+    const code = $('joinCode').value.trim();
+    if (!name || !phone) return show('error', t('join_fill_both'));
+    const invalid = await phoneError(phone);
+    if (invalid) return show('error', invalid);
+    if (codeSent && !code) return show('error', t('check_enter_code'));
 
     btn.disabled = true;
-    btn.innerHTML = `<span class="spinner"></span> ${t('join_joining')}`;
-
+    btn.innerHTML = `<span class="spinner"></span> ${t(codeSent ? 'join_joining' : 'check_sending')}`;
     try {
-      const r = await fetch(`/api/draws/${slug}/join`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, phone }),
-      });
-      const data = await r.json();
-      if (!r.ok) throw new Error(data.error);
-
-      document.getElementById('mainCard').innerHTML = `
-        <div style="text-align:center;padding:1rem 0">
-          <div class="big-icon" style="display:flex;justify-content:center">${iconRing('gift')}</div>
-          <p style="font-family:'Playfair Display',serif;font-size:1.3rem;color:var(--green)">${th('join_success', {name})}</p>
-          <p style="color:var(--muted);font-size:0.875rem;margin-top:0.5rem">${th('join_sms_notice', {phone})}</p>
-          <p style="margin-top:1.5rem"><a href="/draws/${encodeURIComponent(slug)}" style="font-size:0.875rem;color:var(--muted)">${t('join_check_later')}</a></p>
-        </div>`;
+      // No code needed if they are logged in with this number.
+      if (!codeSent && (await post('join/code', { name, phone })).needsCode) {
+        setCodeStep(true);
+        $('joinCode').value = '';
+        $('joinCode').focus();
+      } else {
+        await post('join', { name, phone, code });
+        return renderJoined(name, phone);
+      }
     } catch (err) {
-      msg.className = 'msg msg-error';
-      msg.textContent = err.message;
-      btn.disabled = false;
-      btn.textContent = t('join_btn');
+      show('error', err.message);
+      btn.textContent = t(codeSent ? 'join_confirm' : 'join_send_code');
     }
+    btn.disabled = false;
+  }
+
+  function renderJoined(name, phone) {
+    $('mainCard').innerHTML = `
+      <div style="text-align:center;padding:1rem 0">
+        <div class="big-icon" style="display:flex;justify-content:center">${iconRing('gift')}</div>
+        <p style="font-family:'Playfair Display',serif;font-size:1.3rem;color:var(--green)">${th('join_success', {name})}</p>
+        <p style="color:var(--muted);font-size:0.875rem;margin-top:0.5rem">${th('join_sms_notice', {phone: formatPhone(phone)})}</p>
+        <p style="margin-top:1.5rem"><a href="/draws/${encodeURIComponent(slug)}" style="font-size:0.875rem;color:var(--muted)">${t('join_check_later')}</a></p>
+      </div>`;
   }
 
   async function checkInvite() {
@@ -135,6 +186,8 @@
     const msg = document.getElementById('checkMsg');
     const btn = document.getElementById('checkBtn');
     if (!phone) { msg.className = 'msg msg-error'; msg.textContent = t('check_enter_phone'); return; }
+    const invalid = await phoneError(phone);
+    if (invalid) { msg.className = 'msg msg-error'; msg.textContent = invalid; return; }
     btn.disabled = true;
     btn.innerHTML = `<span class="spinner"></span>`;
     msg.textContent = '';
@@ -146,7 +199,7 @@
         body: JSON.stringify({ phone }),
       });
       const data = await r.json();
-      if (!r.ok) throw new Error(data.error);
+      if (!r.ok) throw new Error(errorText(data));
 
       msg.className = data.status === 'not_found' ? 'msg msg-error' : 'msg msg-success';
       msg.textContent = {
@@ -164,7 +217,7 @@
     }
   }
 
-  document.addEventListener('keydown', e => { if (e.key === 'Enter') join?.(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') join(); });
 
   load();
 </script>

@@ -4,7 +4,7 @@
   async function postJson(url, body) {
     const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
     const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(data.error);
+    if (!r.ok) throw new Error(errorText(data));
     return data;
   }
 
@@ -31,6 +31,8 @@
       const send = async () => {
         const value = input.value.trim();
         if (!value) return show('error', t('check_enter_phone'));
+        const invalid = await phoneError(value);
+        if (invalid) return show('error', invalid);
         btn.disabled = true;
         btn.innerHTML = `<span class="spinner"></span> ${t('check_sending')}`;
         try {

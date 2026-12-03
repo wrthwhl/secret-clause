@@ -115,8 +115,10 @@
         <p class="muted">${th('accept_desc', { name: data.participant.name })}</p>
       </div>
       <button class="btn btn-primary" id="acceptBtn">${t('accept_btn')}</button>
+      <p class="center" style="padding:0.75rem 0 0"><button class="text-btn" id="declineBtn">${t('decline_btn')}</button></p>
       <div id="msg"></div>
     `;
+    document.getElementById('declineBtn').onclick = (e) => decline(data, e.currentTarget);
     document.getElementById('acceptBtn').onclick = async (e) => {
       const btn = e.currentTarget;
       btn.disabled = true;
@@ -129,6 +131,16 @@
       btn.disabled = false;
       btn.textContent = t('accept_btn');
     };
+  }
+
+  async function decline(data, btn) {
+    const question = t('decline_confirm').replace('{name}', () => data.participant.name).replace('{owner}', () => data.ownerName);
+    if (!confirm(question)) return;
+    btn.disabled = true;
+    const r = await fetch(`/api/r/${encodeURIComponent(slug)}/decline`, { method: 'POST' });
+    if (!r.ok) return load(); // meanwhile accepted, drawn or logged out: show how things stand
+    renderStatus(iconRing('check'), t('decline_done'), '', data.name);
+    footer(null);
   }
 
   function renderStatus(icon, title, text, name) {

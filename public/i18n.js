@@ -169,7 +169,15 @@
       join_name_ph: 'e.g. Anna',
       join_phone: 'Phone number',
       join_phone_ph: 'e.g. +41 79 123 45 67',
-      join_btn: 'Join draw',
+      err_invalid_phone: "Please check the number. For numbers outside Switzerland, start with the country code, e.g. +49.",
+      err_codes_daily: "Too many codes requested. Please try again tomorrow.",
+      join_send_code: "Send code",
+      join_code_hint: "We'll text you a code to check your number.",
+      join_confirm: "Confirm and join",
+      decline_btn: "This isn't me",
+      decline_confirm: "Not {name}? We'll tell {owner} and won't text you about this draw again.",
+      decline_done: "Thanks for letting us know.",
+      admin_declined_badge: "wrong number",
       join_fill_both: 'Please fill in both fields.',
       join_joining: 'Joining…',
       join_success: "You're in, {name}!",
@@ -380,7 +388,15 @@
       join_name_ph: 'z.B. Anna',
       join_phone: 'Telefonnummer',
       join_phone_ph: 'z.B. +41 79 123 45 67',
-      join_btn: 'Mitmachen',
+      err_invalid_phone: "Bitte prüfe die Nummer. Bei Nummern ausserhalb der Schweiz beginne mit der Landesvorwahl, z. B. +49.",
+      err_codes_daily: "Zu viele Codes angefordert. Bitte versuche es morgen wieder.",
+      join_send_code: "Code senden",
+      join_code_hint: "Wir schicken dir per SMS einen Code, um deine Nummer zu prüfen.",
+      join_confirm: "Bestätigen und mitmachen",
+      decline_btn: "Das bin ich nicht",
+      decline_confirm: "Du bist nicht {name}? Wir sagen {owner} Bescheid und schicken dir zu dieser Wichtelrunde keine SMS mehr.",
+      decline_done: "Danke für den Hinweis.",
+      admin_declined_badge: "falsche Nummer",
       join_fill_both: 'Bitte beide Felder ausfüllen.',
       join_joining: "Einen Moment…",
       join_success: '{name}, du bist dabei!',
@@ -467,6 +483,18 @@
     if (m) return `+41 ${m[1]} ${m[2]} ${m[3]} ${m[4]}`;
     m = s.match(/^\+(\d{2})(\d+)$/);
     return m ? `+${m[1]} ${m[2].replace(/(\d{3})(?=\d{3})/g, '$1 ')}` : s;
+  };
+
+  // The server's error in the page's language where there is a text for it
+  window.errorText = (data) => {
+    const key = `err_${data?.code}`;
+    return data?.code && t(key) !== key ? t(key) : data?.error;
+  };
+
+  // Catches typos before anything is sent. The server checks again.
+  window.phoneError = async (phone) => {
+    const { isValidPhone } = await import('/phone.js');
+    return isValidPhone(phone) ? null : t('err_invalid_phone');
   };
 
   // esc shared across all pages

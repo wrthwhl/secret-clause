@@ -11,3 +11,6 @@ process.env.TWILIO_AUTH_TOKEN = 'testtoken';
 process.env.TWILIO_PHONE_NUMBER = '+15000000000';
 // Disable creation secret by default
 delete process.env.CREATION_SECRET;
+
+// The phone the tests' organiser logs in with; test rounds are for app admins only.
+process.env.ADMIN_PHONES = '+41 70 000 00 00';

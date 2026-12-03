@@ -133,7 +133,7 @@
   // A failed invitation no longer matters once the person has accepted (e.g. through a link you sent).
   const hasFailedSms = (p) => {
     const last = lastEntry(p);
-    return last?.status === 'failed' && !(p.status === 'confirmed' && INVITE_EVENTS.has(last.event));
+    return p.status !== 'declined' && last?.status === 'failed' && !(p.status === 'confirmed' && INVITE_EVENTS.has(last.event));
   };
 
   function renderTopLinks(data) {
@@ -168,11 +168,12 @@
     const isStrict = data.inviteMode === 'strict';
     const confirmed = data.participants.filter(p => p.status === 'confirmed');
     const pending = data.participants.filter(p => p.status === 'pending');
+    const missing = data.participants.filter(p => p.status !== 'confirmed'); // pending or wrong number
     const minPeople = data.isTest ? 2 : 3;
     // Only useful while there is someone to wait for. Once on, it also shows below the minimum, so it can be switched off.
     const showAutoDraw = isStrict && (data.autoDraw
-      ? pending.length > 0 || confirmed.length < minPeople
-      : pending.length > 0 && data.participants.length >= minPeople);
+      ? missing.length > 0 || confirmed.length < minPeople
+      : missing.length > 0 && data.participants.length >= minPeople);
     const pendingSuffix = pending.length ? `, ${pending.length} ${t('admin_pending_count')}` : '';
 
     card.innerHTML = `
@@ -209,8 +210,8 @@
                   </span>
                 </div>
                 ${!drawn ? `<button class="icon-btn" data-delete-id="${p.id}" data-delete-name="${esc(p.name)}" aria-label="${th('admin_remove_label', { name: p.name })}" title="${th('admin_remove_label', { name: p.name })}">${icon('x')}</button>` : ''}
-                ${hasFailedSms(p) || p.status === 'pending' ? `<div class="person-actions">
-                  <span class="badge ${hasFailedSms(p) ? 'badge-red' : 'badge-gold'}">${hasFailedSms(p) ? t('admin_sms_failed_badge') : t('admin_pending_badge')}</span>
+                ${hasFailedSms(p) || p.status !== 'confirmed' ? `<div class="person-actions">
+                  <span class="badge ${hasFailedSms(p) || p.status === 'declined' ? 'badge-red' : 'badge-gold'}">${p.status === 'declined' ? t('admin_declined_badge') : hasFailedSms(p) ? t('admin_sms_failed_badge') : t('admin_pending_badge')}</span>
                   ${p.status === 'pending' && !drawn ? `<button class="btn btn-ghost btn-small" data-resend-id="${p.id}" data-resend-name="${esc(p.name)}">${t('admin_resend_btn')}</button>` : ''}
                 </div>` : ''}
               </div>
@@ -222,7 +223,7 @@
           <input type="text" id="addName" placeholder="${t('admin_name_ph')}" maxlength="40">
           <input type="tel" id="addPhone" placeholder="+41 79 …">
           <button class="btn btn-ghost" onclick="addParticipant()" style="white-space:nowrap">
-            ${isStrict ? t('admin_invite_btn') : t('admin_add_btn')}
+            ${isStrict || !data.isTest ? t('admin_invite_btn') : t('admin_add_btn')}
           </button>
         </div>
         <div id="addMsg"></div>
@@ -235,14 +236,14 @@
 
         <div class="divider" style="margin-top:1rem"></div>
         <div style="margin-top:1rem">
-          <button class="btn ${pending.length ? 'btn-ghost' : 'btn-primary'}" id="drawBtn" style="width:100%" onclick="draw()"
+          <button class="btn ${missing.length ? 'btn-ghost' : 'btn-primary'}" id="drawBtn" style="width:100%" onclick="draw()"
             ${confirmed.length < minPeople ? 'disabled' : ''}>
             ${data.isTest ? t('admin_draw_test') : t('admin_draw_sms')}
           </button>
           ${confirmed.length < minPeople
             ? `<p class="draw-hint">${t('admin_min_people').replace('{n}', minPeople)}</p>`
-            : pending.length
-              ? `<p class="draw-hint warn">${icon('alert')} ${pending.length === 1 ? th('admin_pending_left_out_one', { name: pending[0].name }) : th('admin_pending_left_out_many', { n: pending.length })}</p>`
+            : missing.length
+              ? `<p class="draw-hint warn">${icon('alert')} ${missing.length === 1 ? th('admin_pending_left_out_one', { name: missing[0].name }) : th('admin_pending_left_out_many', { n: missing.length })}</p>`
               : !data.isTest ? `<p class="draw-hint">${t('admin_cant_undo')}</p>` : ''}
           <div id="drawMsg"></div>
         </div>` : `
@@ -394,6 +395,8 @@
     const name = document.getElementById('addName').value.trim();
     const phone = document.getElementById('addPhone').value.trim();
     if (!name || !phone) return flash('error', t('admin_name_phone_req'));
+    const invalid = await phoneError(phone);
+    if (invalid) return flash('error', invalid);
 
     try {
       const r = await fetch(`/api/admin/${token}/participants`, {
@@ -402,7 +405,7 @@
         body: JSON.stringify({ name, phone }),
       });
       const data = await r.json();
-      if (!r.ok) throw new Error(data.error);
+      if (!r.ok) throw new Error(errorText(data));
       document.getElementById('addName').value = '';
       document.getElementById('addPhone').value = '';
       if (data.smsFailed) {
@@ -419,7 +422,7 @@
   }
 
   async function draw() {
-    const pending = drawData.participants.filter(p => p.status === 'pending');
+    const pending = drawData.participants.filter(p => p.status !== 'confirmed');
     const question = !pending.length
       ? t(drawData.isTest ? 'admin_draw_confirm_test' : 'admin_draw_confirm')
       : pending.length === 1

@@ -1,6 +1,6 @@
 import { createClient } from '@libsql/client';
 import { mkdirSync } from 'fs';
-import { normalisePhone } from './phone.js';
+import { normalisePhone } from '../public/phone.js';
 
 const TURSO_URL = process.env.TURSO_DATABASE_URL;
 const DB_PATH = process.env.DB_PATH || './data/secret-clause.db';
@@ -66,6 +66,13 @@ export async function initDb() {
       status         TEXT    NOT NULL DEFAULT 'sent',
       error          TEXT    DEFAULT NULL,
       sent_at       TEXT    NOT NULL DEFAULT (datetime('now'))
+    );
+
+    -- Phones whose holder said "This isn't me": no more SMS about that round, even if they are added again.
+    CREATE TABLE IF NOT EXISTS sms_blocks (
+      draw_id INTEGER NOT NULL REFERENCES draws(id),
+      phone   TEXT NOT NULL,
+      PRIMARY KEY (draw_id, phone)
     );
 
     -- One row per SMS of the last 24 hours, for the limits in sms-limits.js.
