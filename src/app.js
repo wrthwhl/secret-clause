@@ -162,7 +162,7 @@ async function drawByJoinLink(key, graceMs = 0) {
 async function activeLinks(draw) {
   if (draw.invite_mode === 'strict' || draw.drawn_at) return [];
   const { rows } = await db.execute({
-    sql: `SELECT id, number, name, expires_at, visits, joins, ${linkCounts}
+    sql: `SELECT id, number, name, expires_at, visits, joins, removed, ${linkCounts}
           FROM join_links WHERE draw_id = ? AND stopped = 0 AND expires_at > ? ORDER BY codes DESC, joins DESC, number DESC`,
     args: [draw.id, new Date().toISOString()],
   });
@@ -420,13 +420,18 @@ app.delete('/api/admin/:token/participants/:id', async (req, res) => {
   const draw = rows[0];
   if (draw.drawn_at) return res.status(409).json({ error: 'Draw already completed.' });
 
-  await db.batch([
+  const joinedWith = '(SELECT link_id FROM participants WHERE id = ? AND draw_id = ?)';
+  const [link] = await db.batch([
+    { sql: `SELECT id, number, name FROM join_links WHERE id = ${joinedWith} AND stopped = 0 AND expires_at > ?`,
+      args: [req.params.id, draw.id, new Date().toISOString()] },
+    { sql: `UPDATE join_links SET removed = removed + 1 WHERE id = ${joinedWith}`, args: [req.params.id, draw.id] },
     { sql: 'DELETE FROM otps WHERE participant_id = ?', args: [req.params.id] },
     { sql: 'DELETE FROM sms_log WHERE participant_id IN (SELECT id FROM participants WHERE id = ? AND draw_id = ?)', args: [req.params.id, draw.id] },
     { sql: 'DELETE FROM participants WHERE id = ? AND draw_id = ?', args: [req.params.id, draw.id] },
   ], 'write');
   // Never auto-draws, even if this was the last pending person: only a new confirmation does.
-  res.json({ success: true });
+  // link: the one they joined with, if it still works
+  res.json({ success: true, link: link.rows[0] ? { ...link.rows[0] } : null });
 });
 
 app.delete('/api/admin/:token/join-issues/:id', async (req, res) => {
@@ -679,19 +684,19 @@ app.post('/api/draws/:slug/join', async (req, res) => {
   if (existing) {
     // The organiser added them already. Their name stays as the organiser wrote it, unless it was someone else's.
     saved = await db.execute({
-      sql: `UPDATE participants SET status = 'confirmed', invite_token = NULL, name = CASE status WHEN 'declined' THEN ? ELSE name END
+      sql: `UPDATE participants SET status = 'confirmed', invite_token = NULL, link_id = ?, name = CASE status WHEN 'declined' THEN ? ELSE name END
             WHERE id = ? AND status <> 'confirmed' AND EXISTS (SELECT 1 FROM draws WHERE id = ? AND drawn_at IS NULL)`,
-      args: [name, existing.id, draw.id],
+      args: [draw.link_id, name, existing.id, draw.id],
     });
     await db.execute({ sql: 'DELETE FROM sms_blocks WHERE draw_id = ? AND phone = ?', args: [draw.id, phone] });
   } else {
     // One statement, so joining twice at once can't add a person twice.
     saved = await db.execute({
-      sql: `INSERT INTO participants (draw_id, name, phone, token, status, token_expires_at)
-            SELECT ?, ?, ?, ?, 'confirmed', ?
+      sql: `INSERT INTO participants (draw_id, name, phone, token, status, token_expires_at, link_id)
+            SELECT ?, ?, ?, ?, 'confirmed', ?, ?
             WHERE EXISTS (SELECT 1 FROM draws WHERE id = ? AND drawn_at IS NULL)
               AND (? OR NOT EXISTS (SELECT 1 FROM participants WHERE draw_id = ? AND phone = ?))`,
-      args: [draw.id, name, phone, nanoid(32), tokenExpiry(), draw.id, draw.is_test ? 1 : 0, draw.id, phone],
+      args: [draw.id, name, phone, nanoid(32), tokenExpiry(), draw.link_id, draw.id, draw.is_test ? 1 : 0, draw.id, phone],
     });
   }
   if (!saved.rowsAffected) return res.status(409).json({ error: 'This phone number is already registered.' });

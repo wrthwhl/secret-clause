@@ -95,6 +95,16 @@
 
 <script src="/i18n.js"></script>
 <script src="/login.js"></script>
+<dialog id="stopOffer" class="ask" aria-labelledby="stopOfferText">
+  <form method="dialog">
+    <p id="stopOfferText"></p>
+    <div class="ask-buttons">
+      <button class="btn btn-ghost" id="stopOfferNo" value="" autofocus></button>
+      <button class="btn btn-primary" id="stopOfferYes" value="stop"></button>
+    </div>
+  </form>
+</dialog>
+
 <script>
   // /draws/<slug>/admin uses the organiser's login. Old /admin/<32-char token> links still work;
   // old short /admin/<slug> links move to the new address.
@@ -420,6 +430,7 @@
       await load();
       const ready = drawData.autoDraw && readyToDraw(drawData.participants);
       flash('success', [t('admin_removed').replace('{name}', name), ready ? t('auto_draw_rest_confirmed') : ''].join(' ').trim());
+      if (data.link) offerStop(name, data.link);
     } catch (err) {
       flash('error', err.message);
     }
@@ -515,15 +526,15 @@
   const linkDate = (iso) => new Date(iso).toLocaleString(getLang(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const linkName = (l) => l.name || t('admin_link_n').replace('{n}', l.number);
 
-  function linkInfo(l) {
+  function linkStats(l) {
     const count = (key, n) => th(`admin_link_${key}_${n === 1 ? 'one' : 'many'}`, { n });
     return [
-      th('admin_link_until', { date: linkDate(l.expires_at) }),
       count('visits', l.visits),
       count('codes', l.codes),
       l.refused && count('refused', l.refused >= 100 ? '100+' : l.refused), // noted up to 100
       count('joins', l.joins),
-    ].filter(Boolean).join(' · ');
+      l.removed && count('removed', l.removed),
+    ].filter(Boolean).map(text => `<li>${text}</li>`).join('');
   }
 
   function renderLinks(data) {
@@ -544,7 +555,8 @@
           <div class="person-item">
             <div class="person-main">
               <span class="person-name">${esc(linkName(l))}</span>
-              <span class="hint">${linkInfo(l)}</span>
+              <span class="hint">${th('admin_link_until', { date: linkDate(l.expires_at) })}</span>
+              <ul class="link-stats">${linkStats(l)}</ul>
             </div>
             <button class="icon-btn" data-link-stop="${l.id}" aria-label="${th('admin_link_stop', { name: linkName(l) })}" title="${th('admin_link_stop', { name: linkName(l) })}">${icon('x')}</button>
           </div>`).join('')}
@@ -575,11 +587,26 @@
     }
   }
 
+  // After removing someone whose link still works: they could join with it again.
+  function offerStop(name, link) {
+    const dialog = document.getElementById('stopOffer');
+    document.getElementById('stopOfferText').textContent = t('admin_link_offer')
+      .replace('{link}', () => linkName(link)).replaceAll('{name}', () => name);
+    document.getElementById('stopOfferYes').textContent = t('admin_link_offer_stop');
+    document.getElementById('stopOfferNo').textContent = t('admin_link_offer_keep');
+    dialog.returnValue = '';
+    dialog.onclose = () => { if (dialog.returnValue === 'stop') sendStop(link.id); };
+    dialog.showModal();
+  }
+
   // One link, or all of them without an id
   async function stopLinks(id) {
     const link = id && drawData.joinLinks.find(l => String(l.id) === id);
     const question = link ? t('admin_link_stop_confirm').replace('{name}', () => linkName(link)) : t('admin_links_stop_confirm');
-    if (!confirm(question)) return;
+    if (confirm(question)) await sendStop(id);
+  }
+
+  async function sendStop(id) {
     try {
       const r = await fetch(`/api/admin/${token}/join-links${id ? `/${id}` : ''}`, { method: 'DELETE' });
       if (!r.ok) throw new Error((await r.json()).error);

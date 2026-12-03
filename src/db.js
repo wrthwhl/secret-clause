@@ -87,6 +87,7 @@ export async function initDb() {
       stopped    INTEGER NOT NULL DEFAULT 0,
       joins      INTEGER NOT NULL DEFAULT 0,
       visits     INTEGER NOT NULL DEFAULT 0,
+      removed    INTEGER NOT NULL DEFAULT 0,
       UNIQUE (draw_id, number)
     );
 
@@ -145,6 +146,8 @@ export async function initDb() {
     `ALTER TABLE draws ADD COLUMN auto_draw INTEGER NOT NULL DEFAULT 0`,
     // 1 = the round uses join_links (below); 0 = it is from before and its link was the slug.
     `ALTER TABLE draws ADD COLUMN has_join_links INTEGER NOT NULL DEFAULT 0`,
+    // Which join link someone joined with; empty if the organiser added them and they accepted.
+    `ALTER TABLE participants ADD COLUMN link_id INTEGER DEFAULT NULL`,
     // Which join link a code was asked for with.
     `ALTER TABLE sms_slots ADD COLUMN link_id INTEGER DEFAULT NULL`,
   ];

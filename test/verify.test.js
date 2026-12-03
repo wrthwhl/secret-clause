@@ -281,6 +281,54 @@ describe('join links', () => {
     expect((await admin()).joinLinks[0].visits).toBe(2);
   });
 
+  const remove = async (name) => {
+    const id = (await people()).find(p => p.name === name).id;
+    return (await request(app).delete(`/api/admin/admin/participants/${id}`)).body.link;
+  };
+  const enter = async (k, name, phone) => post(`/api/draws/${k}/join`, { name, phone }, await login(phone));
+
+  it('removing someone names the link they joined with, if it still works, and counts them', async () => {
+    await round();
+    const { url, id } = await create('Chat');
+    await enter(key(url), 'Anna', '+41791000002');
+    await enter(key(url), 'Bea', '+41791000003');
+    expect(await remove('Anna')).toEqual({ id, number: 2, name: 'Chat' });
+    let link = (await admin()).joinLinks.find(l => l.id === id);
+    expect([link.joins, link.removed]).toEqual([2, 1]);
+    await request(app).delete(`/api/admin/admin/join-links/${id}`);
+    expect(await remove('Bea')).toBeNull();
+    link = (await db.execute({ sql: 'SELECT * FROM join_links WHERE id = ?', args: [id] })).rows[0];
+    expect(link.removed).toBe(2);
+  });
+
+  it('removing someone names no link when it expired or they never used one', async () => {
+    await round();
+    await enter('slug', 'Anna', '+41791000002');
+    await expire(1);
+    expect(await remove('Anna')).toBeNull();
+    await post('/api/admin/admin/participants', { name: 'Bea', phone: '+41791000003' });
+    expect(await remove('Bea')).toBeNull();
+    expect((await db.execute('SELECT removed FROM join_links')).rows[0].removed).toBe(1);
+  });
+
+  it('someone the organiser added counts for the link once they join with it', async () => {
+    await round();
+    await post('/api/admin/admin/participants', { name: 'Anna', phone: '+41791000002' });
+    await enter('slug', 'Anna', '+41791000002');
+    expect((await remove('Anna')).number).toBe(1);
+  });
+
+  it('a removal sent twice, or by another organiser, counts nothing extra', async () => {
+    await round();
+    await db.execute("INSERT INTO draws (id, name, slug, admin_token, owner_name) VALUES (2, 'B', 'b', 'adminB', 'B')");
+    await enter('slug', 'Anna', '+41791000002');
+    const { id } = (await people())[0];
+    expect((await request(app).delete(`/api/admin/adminB/participants/${id}`)).body.link).toBeNull();
+    expect((await admin()).joinLinks[0].removed).toBe(0);
+    await Promise.all([1, 2].map(() => request(app).delete(`/api/admin/admin/participants/${id}`)));
+    expect((await admin()).joinLinks[0].removed).toBe(1);
+  });
+
   it("the round's permanent address does not let anyone join or see who is in", async () => {
     const { adminToken } = (await post('/api/draws', { name: 'L', ownerName: 'O' }, await login(ADMIN))).body;
     const { slug } = await admin(adminToken);

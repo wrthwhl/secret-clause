@@ -210,3 +210,13 @@ input::placeholder { color: var(--muted); opacity: 0.55; }
 
 /* Inline outline icon, takes the surrounding text colour */
 .ico { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -0.14em; flex-shrink: 0; }
+
+/* Numbers of a join link: each stays whole when the row wraps */
+.link-stats { display: flex; flex-wrap: wrap; gap: 0.3rem; list-style: none; margin: 0.35rem 0 0; padding: 0; }
+.link-stats li { padding: 0.1rem 0.5rem; border-radius: 20px; background: var(--green-soft); color: var(--muted); font-size: 0.75rem; white-space: nowrap; }
+
+dialog.ask { margin: auto; max-width: min(26rem, calc(100vw - 2rem)); padding: 1.25rem; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--fg); }
+dialog.ask::backdrop { background: rgb(0 0 0 / 0.55); }
+.ask p { overflow-wrap: anywhere; }
+.ask-buttons { display: flex; gap: 0.6rem; margin-top: 1rem; }
+.ask-buttons .btn { flex: 1; width: auto; padding: 0.75rem; font-size: 0.95rem; }

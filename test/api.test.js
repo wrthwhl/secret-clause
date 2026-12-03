@@ -1434,7 +1434,7 @@ describe('Auto-draw', () => {
     for (const p of people.slice(0, 3)) await accept(p);
     await expectNotDrawn(adminToken);
     const r = await request(app).delete(`/api/admin/${adminToken}/participants/${people[3].id}`);
-    expect(r.body).toEqual({ success: true });
+    expect(r.body).toEqual({ success: true, link: null });
     await expectNotDrawn(adminToken);
     await addViaAdmin(adminToken, 'P5', '+41791000005');
     sendSms.mockClear();
