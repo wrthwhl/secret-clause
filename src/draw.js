@@ -1,9 +1,21 @@
+import { randomInt } from 'crypto';
+
+// Fisher–Yates with a secure random generator: every order is equally likely.
+function shuffle(items) {
+  const a = [...items];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
 // Derangement shuffle with exclusions — retries up to 500 times
 export function drawAssignments(participants, exclusions = [], maxTries = 500) {
   const ids = participants.map(p => p.id);
 
   for (let t = 0; t < maxTries; t++) {
-    const shuffled = [...ids].sort(() => Math.random() - 0.5);
+    const shuffled = shuffle(ids);
     let valid = true;
 
     for (let i = 0; i < ids.length; i++) {

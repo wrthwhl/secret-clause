@@ -64,3 +64,18 @@ describe('drawAssignments', () => {
     expect(result).toBeNull();
   });
 });
+
+describe('fairness', () => {
+  it('makes all 9 possible draws of 4 people about equally likely', () => {
+    const people = [1, 2, 3, 4].map(id => ({ id }));
+    const counts = {};
+    const runs = 18000;
+    for (let i = 0; i < runs; i++) {
+      const key = drawAssignments(people).map(a => a.receiverId).join('');
+      counts[key] = (counts[key] ?? 0) + 1;
+    }
+    expect(Object.keys(counts)).toHaveLength(9);
+    // 2000 expected each, standard deviation about 42: 300 is over 7 of them, so chance alone won't fail this.
+    for (const n of Object.values(counts)) expect(Math.abs(n - runs / 9)).toBeLessThan(300);
+  });
+});
