@@ -19,6 +19,7 @@ const checks = [
   ['result page', '/reveal.js', 200, /renderReveal/],
   ['Santa hiding', '/santa-hiding.webp', 200],
   ['Santa with the gift lowered', '/santa-lowered.webp', 200],
+  ...['hiding-small', 'sunglasses', 'sunglasses-small'].map(n => [`Santa ${n}`, `/santa-${n}.webp`, 200]),
   ...[1, 2, 3, 4, 5].map(n => [`preview image ${n}`, `/og/${n}.jpg`, 200]),
 ];
 

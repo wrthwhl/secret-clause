@@ -82,7 +82,7 @@ async function receiver(page, phone) {
   await page.goto(await link(phone, /Du beschenkst.*?(http\S+)/));
   await expect(page.locator('.reveal-tap')).toBeVisible();
   await expect(page.locator('.reveal-name')).toHaveCount(0); // not before the tap
-  await page.getByRole('button', { name: 'Tap to reveal' }).click();
+  await page.getByRole('button', { name: 'Click to reveal' }).click();
   return page.locator('.reveal-name').innerText();
 }
 
@@ -115,7 +115,7 @@ test('join by link: four people join, names are drawn, everyone sees theirs', as
     await page.locator('#loginCode').fill(await sms(people[0].phone, /Code: (\d{6})/));
     await page.locator('#loginVerify').click();
     await page.locator('#mainCard a.btn-primary').click();
-    await page.getByRole('button', { name: 'Tap to reveal' }).focus();
+    await page.getByRole('button', { name: 'Click to reveal' }).focus();
     await page.keyboard.press('Enter');
     await expect(page.locator('.reveal-name')).toHaveText(people[0].receiver);
   });

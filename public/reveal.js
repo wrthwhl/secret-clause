@@ -1,6 +1,7 @@
 // Shows who someone gives to. Santa hides the name until he is tapped, on every visit.
 (function () {
   window.renderReveal = function (card, { round, me, receiver, members }) {
+    const touch = matchMedia('(pointer: coarse)').matches;
     const others = members.some(m => m !== me);
     card.innerHTML = `
       <div class="reveal-card">
@@ -11,7 +12,7 @@
             <img class="reveal-hiding" src="/santa-hiding.webp" alt="" width="633" height="720">
             <img class="reveal-lowered" src="/santa-lowered.webp" alt="" width="633" height="720">
           </span>
-          <span class="reveal-tap">${t('view_tap')}</span>
+          <span class="reveal-tap">${t(touch ? 'view_tap' : 'view_click')}</span>
         </button>
         <div aria-live="polite" id="revealed"></div>
       </div>

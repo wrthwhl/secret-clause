@@ -234,3 +234,6 @@ dialog.ask::backdrop { background: rgb(0 0 0 / 0.55); }
 .reveal-santa.open .reveal-tap { display: none; }
 #revealed .reveal-name { animation: reveal-name 0.5s ease 0.25s backwards; overflow-wrap: anywhere; }
 @keyframes reveal-name { from { opacity: 0; transform: translateY(-0.6rem); } }
+
+.santa-pic { display: block; width: auto; height: 11rem; margin: 0 auto 1rem; }
+.page:has(.santa-pic) .pine { display: none; } /* one Santa is enough */

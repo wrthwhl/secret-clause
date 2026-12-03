@@ -93,7 +93,7 @@
   function renderInvitation(data) {
     card.innerHTML = `
       <div class="center">
-        <div class="big-icon">${iconRing('tree')}</div>
+        <div class="big-icon">${santaPic('hiding')}</div>
         <p style="font-family:'Playfair Display',serif;font-size:1.15rem">${th('accept_invited_by', { owner: data.ownerName })}</p>
         <p class="round-name" style="margin-top:0.3rem">${esc(data.name)}</p>
         <p class="muted">${th('accept_desc', { name: data.participant.name })}</p>
@@ -164,7 +164,7 @@
     if (data.assignment) return renderAssignment(data);
     if (p.status === 'pending' && !data.drawnAt) return renderInvitation(data);
     if (p.status === 'pending') return renderStatus(iconRing('clock'), t('my_draws_p_missed'), '', data.name);
-    return renderStatus(iconRing('gift'), t('accept_success'), t('accept_sms'), data.name);
+    return renderStatus(santaPic('sunglasses'), t('accept_success'), t('accept_sms'), data.name);
   }
 
   exchangeLinkToken().then(load);

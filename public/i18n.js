@@ -236,6 +236,7 @@
       // view
       view_giving_to: "Hey {name}, you're giving to…",
       view_tap: 'Tap to reveal',
+      view_click: 'Click to reveal',
       view_keep_secret: 'Keep it secret!',
       view_everyone: 'Everyone in this draw',
       view_new_link: 'All my draws →',
@@ -488,6 +489,7 @@
       // view
       view_giving_to: "Hey {name}, du beschenkst…",
       view_tap: 'Zum Aufdecken tippen',
+      view_click: 'Zum Aufdecken klicken',
       view_keep_secret: 'Pst, Geheimnis!',
       view_everyone: 'Alle in dieser Wichtelrunde',
       view_new_link: 'Alle meine Wichtelrunden →',
@@ -540,6 +542,9 @@
   };
   window.icon = (name, cls = '') => `<svg class="ico${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
   window.iconRing = (name) => `<span class="icon-ring" aria-hidden="true"><svg viewBox="0 0 24 24">${ICONS[name]}</svg></span>`;
+  // Santa as a picture, for pages where people wait or decide
+  const SANTAS = { hiding: 422, sunglasses: 383 };
+  window.santaPic = (name) => `<img class="santa-pic" src="/santa-${name}-small.webp" alt="" width="${SANTAS[name]}" height="480">`;
   window.lockIcon = iconRing('lock');
 
   // +41790000000 → +41 79 000 00 00 (Swiss layout; other countries get light grouping)
