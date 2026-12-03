@@ -10,7 +10,8 @@
     "test": "vitest run --dir test",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "check:live": "node scripts/check-live.js"
+    "check:live": "node scripts/check-live.js",
+    "check:sms": "node scripts/check-sms.js"
   },
   "engines": {
     "node": ">=20.x"

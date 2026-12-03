@@ -1,13 +1,13 @@
 import 'dotenv/config';
 import express from 'express';
 import cookieParser from 'cookie-parser';
-import { randomInt } from 'crypto';
+import { createHash, randomInt, timingSafeEqual } from 'crypto';
 import { join } from 'path';
 import { readFile } from 'fs/promises';
 import { db, tokenExpiry, linkHash } from './db.js';
 import { nanoid } from 'nanoid';
 import { drawAssignments, isValidDraw } from './draw.js';
-import { sendSms, assignmentMessage, otpMessage, inviteMessage, addedMessage } from './sms.js';
+import { sendSms, deliveryStatus, RELEASE_CHECK_MESSAGE, assignmentMessage, otpMessage, inviteMessage, addedMessage } from './sms.js';
 import { normalisePhone, isValidPhone } from '../public/phone.js';
 import { takeSmsSlot, clientIp, SmsLimitError, unlinkSmsSlot, linkCounts } from './sms-limits.js';
 import { maskName, maskPhone } from './mask.js';
@@ -63,8 +63,8 @@ async function isBlocked(drawId, phone) {
 const invalidPhone = (res) => res.status(400).json({ error: 'Please check the phone number.', code: 'invalid_phone' });
 
 // App admins: the phones in ADMIN_PHONES (comma-separated), with a full login. Nobody if it isn't set.
-const isAppAdmin = (phone) => !!phone
-  && (process.env.ADMIN_PHONES ?? '').split(',').some(p => p.trim() && normalisePhone(p) === phone);
+const adminPhones = () => (process.env.ADMIN_PHONES ?? '').split(',').filter(p => p.trim()).map(normalisePhone);
+const isAppAdmin = (phone) => !!phone && adminPhones().includes(phone);
 
 // Test rounds print their messages instead of sending them. The live site gets a line built from the fields
 // below, never from the message: names and numbers are masked, round titles and private links are left out.
@@ -1135,6 +1135,47 @@ const roundPage = (file) => async (req, res) => {
   }
   res.type('html').send(html);
 };
+
+// ── Release check ──────────────────────────────────────────────────────────
+// scripts/check-sms.js sends one SMS through the live site. It always goes to the first app admin.
+// Off unless RELEASE_CHECK_SECRET has at least 32 characters.
+
+function mayCheckRelease(req, res, next) {
+  const secret = process.env.RELEASE_CHECK_SECRET ?? '';
+  const hash = (s) => createHash('sha256').update(s).digest();
+  const given = (req.headers.authorization ?? '').replace(/^Bearer /, '');
+  if (secret.length >= 32 && timingSafeEqual(hash(given), hash(secret))) return next();
+  res.status(404).json({ error: 'Not found.' });
+}
+
+app.post('/api/release-check/sms', mayCheckRelease, async (req, res) => {
+  const [phone] = adminPhones();
+  if (!phone) return res.status(409).json({ error: 'ADMIN_PHONES is empty.' });
+  try {
+    await takeSmsSlot('release_check', { phone });
+  } catch (err) {
+    if (!(err instanceof SmsLimitError)) throw err;
+    return res.status(429).json({ error: 'An SMS limit is used up.' });
+  }
+  try {
+    const { sid } = await sendSms(phone, RELEASE_CHECK_MESSAGE);
+    res.json({ id: sid });
+  } catch (err) {
+    res.status(502).json({ error: `Twilio refused the SMS${err.code ? ` (code ${err.code})` : ''}.` });
+  }
+});
+
+// Twilio's messages may name people's numbers, so only codes are passed on.
+app.get('/api/release-check/sms/:id', mayCheckRelease, async (req, res) => {
+  if (!/^SM[0-9a-f]{32}$/.test(req.params.id)) return res.status(404).json({ error: 'Not found.' });
+  try {
+    const { status, errorCode, to } = await deliveryStatus(req.params.id);
+    if (to !== adminPhones()[0]) return res.status(404).json({ error: 'Not found.' });
+    res.json({ status, errorCode: errorCode ?? null });
+  } catch (err) {
+    res.status(502).json({ error: `Twilio did not give the status${err.code ? ` (code ${err.code})` : ''}. The key may not be allowed to read messages.` });
+  }
+});
 
 app.get('/draws',              page('my-draws.html'));
 app.get('/draws/:slug',        roundPage('round.html'));

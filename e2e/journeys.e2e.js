@@ -1,6 +1,8 @@
 import { test as base, expect } from '@playwright/test';
 import { existsSync, readFileSync } from 'fs';
-import { INBOX } from './settings.js';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
+import { INBOX, PORT, RELEASE_SECRET } from './settings.js';
 
 const inbox = (phone) => !existsSync(INBOX) ? [] : readFileSync(INBOX, 'utf8').split('\n').filter(Boolean)
   .map(line => JSON.parse(line)).filter(m => m.to === phone).map(m => m.body);
@@ -207,4 +209,14 @@ test("someone else cannot see a person's result or the organiser's page", async 
   await stranger.goto(adminUrl.replace('/admin', ''));
   await expect(stranger.locator('#loginPhone')).toBeVisible();
   await expect(stranger.locator('.reveal-name')).toHaveCount(0);
+});
+
+test('the release check sends one SMS to the app admin and waits until it arrived', async () => {
+  const run = (secret) => promisify(execFile)('node', ['scripts/check-sms.js', `http://localhost:${PORT}`], {
+    env: { PATH: process.env.PATH, RELEASE_CHECK_SECRET: secret, DOTENV_CONFIG_PATH: '/dev/null' },
+  });
+  expect((await run(RELEASE_SECRET)).stdout).toContain('The SMS arrived.');
+  expect(inbox('+41790000000')).toEqual(['Secret Clause: Test-SMS nach einem Release. Alles funktioniert.']);
+  await expect(run('wrong-secret-wrong-secret-wrong-secret')).rejects.toMatchObject({ code: 1 });
+  expect(inbox('+41790000000')).toHaveLength(1);
 });

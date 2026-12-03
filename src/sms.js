@@ -21,6 +21,14 @@ export async function sendSms(to, body) {
   });
 }
 
+// What became of a message: { status, errorCode, to }
+export async function deliveryStatus(sid) {
+  const { status, errorCode, to } = await getClient().messages(sid).fetch();
+  return { status, errorCode, to };
+}
+
+export const RELEASE_CHECK_MESSAGE = 'Secret Clause: Test-SMS nach einem Release. Alles funktioniert.';
+
 export function assignmentMessage(receiverName, viewUrl) {
   return `🎅 Secret Clause: Du beschenkst ${receiverName}! Psst, nicht verraten. Nachschauen kannst du jederzeit hier: ${viewUrl}`;
 }

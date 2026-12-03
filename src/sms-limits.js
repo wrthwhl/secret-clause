@@ -91,6 +91,7 @@ export async function takeSmsSlot(event, { phone, drawId = null, ip = null, link
     limit(3, '-10 minutes', "event = 'otp' AND phone = ?", key);
     limit(10, '-1 day', "event = 'otp' AND phone = ?", key);
   }
+  if (event === 'release_check') limit(3, '-1 day', "event = 'release_check'");
   if (PUBLIC_EVENTS.includes(event) && ip) limit(20, '-1 hour', `${oneOf(PUBLIC_EVENTS)} AND ip = ?`, ip);
   if (RESEND_EVENTS.includes(event)) {
     limit(1, '-10 minutes', `${oneOf(RESEND_EVENTS)} AND draw_id = ? AND phone = ?`, drawId, key);
