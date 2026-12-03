@@ -179,6 +179,34 @@ describe("This isn't me", () => {
   });
 });
 
+describe('too many login codes', () => {
+  it('shows once a day in the history of people in a round, and keeps a failed SMS visible', async () => {
+    await round();
+    sendSms.mockRejectedValueOnce(new Error('boom'));
+    await add();
+    await db.execute("UPDATE draws SET owner_phone = '+41700000000'");
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    for (let i = 0; i < 10; i++) await db.execute("INSERT INTO sms_slots (event, phone) VALUES ('otp', '41791000001')");
+    for (let i = 0; i < 2; i++) expect((await post('/api/owner/otp/request', { phone: PHONE })).body.code).toBe('codes_daily');
+    const history = (await request(app).get('/api/admin/admin')).body.participants[0].smsLog.map(e => e.event);
+    expect(history).toEqual(['invite', 'otp_blocked']);
+    expect(warn.mock.calls.join()).toContain('+41 *** 01');
+    expect(warn.mock.calls.join()).not.toContain('791000');
+    warn.mockRestore();
+    const mine = await request(app).get('/api/my-draws').set('Cookie', await login('+41700000000'));
+    expect(mine.body.draws[0].owner.failedCount).toBe(1);
+  });
+
+  it('is not noted for the short limit or the limit of the whole app', async () => {
+    await round();
+    await add();
+    for (let i = 0; i < 4; i++) await post('/api/owner/otp/request', { phone: PHONE });
+    process.env.SMS_DAILY_LIMIT = '1';
+    try { await post('/api/owner/otp/request', { phone: PHONE }); } finally { delete process.env.SMS_DAILY_LIMIT; }
+    expect((await db.execute("SELECT * FROM sms_log WHERE event = 'otp_blocked'")).rows).toHaveLength(0);
+  });
+});
+
 describe('app admins', () => {
   const create = async (phone) => post('/api/draws', { name: 'T', ownerName: 'O', isTest: true }, await login(phone));
   it('alone can create test rounds, whatever the page shows', async () => {

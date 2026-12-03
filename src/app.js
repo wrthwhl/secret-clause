@@ -661,12 +661,29 @@ app.get('/api/view/:token', async (req, res) => {
 
 // ── Owner login ────────────────────────────────────────────────────────────
 
+// Lets organisers see that someone is stuck, at most once a day per person. Only people already in a round are listed.
+async function noteCodeLimit(phone) {
+  console.warn(`Daily login code limit reached: ${maskPhone(phone)}`);
+  try {
+    for (const id of await participantIdsForLog(phone)) {
+      await db.execute({
+        sql: `INSERT INTO sms_log (participant_id, event, status) SELECT ?, 'otp_blocked', 'sent' WHERE NOT EXISTS (
+                SELECT 1 FROM sms_log WHERE participant_id = ? AND event = 'otp_blocked' AND sent_at > datetime('now', '-1 day'))`,
+        args: [id, id],
+      });
+    }
+  } catch (err) {
+    console.error('sms_log error:', err.message);
+  }
+}
+
 // Texts a code that proves the phone is theirs. Answers the request itself if that fails.
 async function sendCode(req, res, normalised) {
   try {
     await takeSmsSlot('otp', { phone: normalised, ip: clientIp(req) });
   } catch (err) {
     if (!(err instanceof SmsLimitError)) throw err;
+    if (err.codes) await noteCodeLimit(normalised);
     res.status(429).json(err.daily
       ? { error: 'Too many codes requested. Please try again tomorrow.', code: 'codes_daily' }
       : { error: 'Too many codes requested. Please wait a few minutes.' });
@@ -889,7 +906,7 @@ app.get('/api/my-draws', async (req, res) => {
                  -- Latest SMS failed, unless it was an invitation the person has since accepted anyway.
                  (SELECT COUNT(*) FROM participants p WHERE p.draw_id = d.id AND EXISTS (
                     SELECT 1 FROM sms_log s
-                    WHERE s.id = (SELECT s2.id FROM sms_log s2 WHERE s2.participant_id = p.id ORDER BY s2.sent_at DESC, s2.id DESC LIMIT 1)
+                    WHERE s.id = (SELECT s2.id FROM sms_log s2 WHERE s2.participant_id = p.id AND s2.event <> 'otp_blocked' ORDER BY s2.sent_at DESC, s2.id DESC LIMIT 1)
                       AND s.status = 'failed'
                       AND NOT (p.status = 'confirmed' AND s.event IN ('invite', 'invite_resent', 'check_invite'))
                  )) AS failed_count

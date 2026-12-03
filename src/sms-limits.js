@@ -20,7 +20,8 @@ const ORGANISER_EVENTS = ['invite', 'added', 'invite_resent', 'assignment_resent
 
 export class SmsLimitError extends Error {
   // daily: waiting a few minutes won't help
-  constructor(daily = false) { super('Could not send SMS.'); this.daily = daily; }
+  // codes: this phone has used up its login codes for the day
+  constructor({ daily = false, codes = false } = {}) { super('Could not send SMS.'); Object.assign(this, { daily, codes }); }
 }
 
 // One key per phone, so spelling can't get around a limit.
@@ -86,6 +87,7 @@ export async function takeSmsSlot(event, { phone, drawId = null, ip = null }) {
             FROM sms_slots WHERE created_at > datetime('now', '-1 day')`,
       args: [key],
     });
-    throw new SmsLimitError(Number(n.total) >= dailyLimit() || (event === 'otp' && Number(n.codes) >= 10));
+    const codes = event === 'otp' && Number(n.codes) >= 10;
+    throw new SmsLimitError({ daily: codes || Number(n.total) >= dailyLimit(), codes });
   }
 }
