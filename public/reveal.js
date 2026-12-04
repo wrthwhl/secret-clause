@@ -4,7 +4,7 @@
   const FRAMES = 36, COLUMNS = 6, W = 640, H = 456;
   // Where the name fits on the shirt.
   const SHIRT = { x: 218, y: 222, w: 204, h: 104 };
-  const FRAME_MS = 1000 / 24;
+  const FRAME_MS = 1000 / 24, CLOSE_SPEED = 2.5;
 
   // Everyone in a round sees the same Santa, a man or a woman. Taken from the names, so it stays the same on every visit.
   function pickSanta(round, members) {
@@ -88,7 +88,7 @@
       <div class="reveal-card">
         <p class="reveal-label" style="color:var(--gold)">${esc(round)}</p>
         <p class="reveal-label" style="margin-top:0.75rem">${th('view_giving_to', { name: me })}</p>
-        <button class="reveal-santa" id="revealBtn">
+        <button class="reveal-santa" id="revealBtn" aria-expanded="false" aria-controls="revealed">
           <canvas class="reveal-stage" width="${W}" height="${H}" aria-hidden="true"></canvas>
           <span class="reveal-tap">${t(touch ? 'view_tap' : 'view_click')}</span>
         </button>
@@ -114,31 +114,44 @@
     sound?.catch(() => {});
     const loaded = Promise.all([sheet.decode(), document.fonts.load("700 40px 'Playfair Display'").catch(() => {})]);
     // Shown only when complete, so Santa never appears half drawn.
-    let ready = false, mask = null;
+    let ready = false, mask = null, open = false;
+    let frame = 0, last = 0, running = false;
     loaded.then(() => {
       ready = true;
       // Part of the name already shows where the coat is open.
       mask = nameMask(receiver);
-      if (!btn.disabled) draw(ctx, sheet, 0, mask);
+      frame = open ? FRAMES - 1 : 0; // open if it was tapped while loading
+      draw(ctx, sheet, frame, mask);
       stage.classList.add('ready');
     }, () => {});
+    // Moves from wherever the coat is now, so a tap in the middle of the movement turns it around.
+    const step = now => {
+      frame += (open ? 1 : -CLOSE_SPEED) * Math.max(0, now - last) / FRAME_MS;
+      frame = Math.max(0, Math.min(FRAMES - 1, frame));
+      last = now;
+      draw(ctx, sheet, Math.floor(frame), mask);
+      running = open ? frame < FRAMES - 1 : frame > 0;
+      if (running) requestAnimationFrame(step);
+    };
+    // A tap opens the coat, the next one closes it again.
     btn.onclick = () => {
-      btn.disabled = true;
-      btn.classList.add('open');
-      // The whole name is added to the page only now.
+      open = !open;
+      btn.classList.toggle('open', open);
+      btn.setAttribute('aria-expanded', open);
+      // The whole name is on the page only while the coat is open.
       // Below Santa it is for screen readers, and for names that don't fit on the shirt.
-      card.querySelector('#revealed').innerHTML = `
+      card.querySelector('#revealed').innerHTML = open ? `
         <div class="reveal-name${mask ? ' on-shirt' : ''}">${esc(receiver)}</div>
-        <p class="reveal-label">${t('view_keep_secret')}</p>`;
+        <p class="reveal-label">${t('view_keep_secret')}</p>` : '';
       if (!ready) return;
-      if (still) return draw(ctx, sheet, FRAMES - 1, mask);
-      playSound(sound).catch(() => {});
-      const start = performance.now();
-      const step = now => {
-        const frame = Math.max(0, Math.min(FRAMES - 1, Math.floor((now - start) / FRAME_MS)));
-        draw(ctx, sheet, frame, mask);
-        if (frame < FRAMES - 1) requestAnimationFrame(step);
-      };
+      if (still) {
+        frame = open ? FRAMES - 1 : 0;
+        return draw(ctx, sheet, frame, mask);
+      }
+      if (open) playSound(sound?.then(data => data.slice(0))).catch(() => {}); // a copy, because playing uses it up
+      if (running) return;
+      running = true;
+      last = performance.now();
       requestAnimationFrame(step);
     };
   };

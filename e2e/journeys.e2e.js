@@ -118,6 +118,8 @@ test('join by link: four people join, names are drawn, everyone sees theirs', as
     await page.getByRole('button', { name: 'Click to reveal' }).focus();
     await page.keyboard.press('Enter');
     await expect(page.locator('.reveal-name')).toHaveText(people[0].receiver);
+    await page.keyboard.press('Enter'); // closes the coat again
+    await expect(page.locator('.reveal-name')).toHaveCount(0);
   });
 
   await test.step('nobody can join any more', async () => {
