@@ -3,9 +3,9 @@
   // The pictures of the movement, side by side in one file: 6 in a row.
   const FRAMES = 36, COLUMNS = 6, W = 640, H = 456;
   // Where the name fits on the shirt.
-  const SHIRT = { x: 218, y: 222, w: 204, h: 104 };
+  const SHIRT = { x: 225, y: 222, w: 190, h: 104 };
   const FRAME_MS = 1000 / 24, CLOSE_SPEED = 3;
-  const OPEN_FOR = 6000; // then the coat closes by itself
+  const OPEN_FOR = FRAMES * FRAME_MS + 3000; // the movement, then time to read; the first time the coat then closes by itself
 
   // Everyone in a round sees the same Santa, a man or a woman. Taken from the names, so it stays the same on every visit.
   function pickSanta(round, members) {
@@ -121,12 +121,15 @@
     soundFile?.catch(() => {});
     const loaded = Promise.all([sheet.decode(), document.fonts.load("700 40px 'Playfair Display'").catch(() => {})]);
     // Shown only when complete, so Santa never appears half drawn.
-    let ready = false, mask = null, open = false;
-    let frame = 0, last = 0, running = false, timer, sound;
+    let ready = false, mask = null, complete = false, open = false;
+    let frame = 0, last = 0, running = false, first = true, timer, sound;
     loaded.then(() => {
       ready = true;
       // Part of the name already shows where the coat is open.
       mask = nameMask(receiver);
+      complete = !!mask;
+      // A very long name: the first name goes on the shirt, and the whole name below Santa.
+      mask ||= nameMask(receiver.trim().split(/\s+/)[0]);
       frame = open ? FRAMES - 1 : 0; // open if it was tapped while loading
       draw(ctx, sheet, frame, mask);
       stage.classList.add('ready');
@@ -140,7 +143,7 @@
       running = open ? frame < FRAMES - 1 : frame > 0;
       if (running) requestAnimationFrame(step);
     };
-    // A tap opens the coat. The next one closes it, or it closes by itself.
+    // A tap opens the coat. The next one closes it. The first time it also closes by itself.
     const toggle = () => {
       open = !open;
       btn.classList.toggle('open', open);
@@ -148,7 +151,7 @@
       // The whole name is on the page only while the coat is open.
       // Below Santa it is for screen readers, and for names that don't fit on the shirt.
       card.querySelector('#revealed').innerHTML = open ? `
-        <div class="reveal-name${mask ? ' on-shirt' : ''}">${esc(receiver)}</div>
+        <div class="reveal-name${complete ? ' on-shirt' : ''}">${esc(receiver)}</div>
         <p class="reveal-label">${t('view_keep_secret')}</p>` : '';
       if (!ready) return;
       if (still) {
@@ -158,8 +161,9 @@
       sound ||= coatSound(soundFile);
       Promise.resolve(sound(open)).catch(() => {});
       clearTimeout(timer);
-      // Not while someone needs the name below Santa: there is nothing on the shirt to read.
-      if (open && mask) timer = setTimeout(() => { if (open && btn.isConnected) toggle(); }, OPEN_FOR);
+      // Not when the name is below Santa, because long names take longer to read.
+      if (open && first && complete) timer = setTimeout(() => { if (open && btn.isConnected) toggle(); }, OPEN_FOR);
+      first = false;
       if (running) return;
       running = true;
       last = performance.now();
