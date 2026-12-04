@@ -94,6 +94,7 @@
 </div>
 
 <script src="/i18n.js"></script>
+<script src="/santa.js"></script>
 <script src="/login.js"></script>
 <dialog id="stopOffer" class="ask" aria-labelledby="stopOfferText">
   <form method="dialog">
@@ -235,6 +236,7 @@
         <span class="badge ${drawn ? 'badge-green' : 'badge-gold'}">${drawn ? t('admin_badge_drawn') : t('admin_badge_open')}</span>
       </div>
 
+      ${drawn && justDrawn ? santaFilm('draw', true) : ''}
       ${data.isTest ? `<div class="test-banner">${icon('flask')} ${t('admin_test_banner')}</div>` : ''}
       ${renderAlert(data, drawn)}
 
@@ -493,6 +495,8 @@
     }
   }
 
+  let justDrawn = false; // Santa shows it once, right after the draw
+
   async function draw() {
     const pending = drawData.participants.filter(p => p.status !== 'confirmed');
     const question = !pending.length
@@ -510,6 +514,7 @@
       const r = await fetch(`/api/admin/${token}/draw`, { method: 'POST' });
       const data = await r.json();
       if (!r.ok) throw new Error(data.error);
+      justDrawn = true;
       // Failed sends show up in the persistent alert box after reload.
       load();
     } catch (err) {
@@ -565,22 +570,25 @@
       ${renderCards()}`;
   }
 
-  // Pictures to post. Their texts are German, so only the German page has them.
+  // Pictures to post, in the language of the page.
   function renderCards() {
-    if (getLang() !== 'de') return '';
+    const { dir, texts } = CARDS[getLang()] || CARDS.en;
     return `
       <details class="cards">
         <summary>${t('admin_cards')}</summary>
         <div class="card-grid">
-          ${[1, 2, 3, 4, 5].map(n => `
-            <a href="/og/${n}.jpg" download="secret-clause-${n}.jpg">
-              <img src="/og/${n}.jpg" alt="${esc(CARD_TEXTS[n - 1])}" width="1200" height="630" loading="lazy">
+          ${texts.map((text, i) => `
+            <a href="${dir}/${i + 1}.jpg" download="secret-clause-${i + 1}.jpg">
+              <img src="${dir}/${i + 1}.jpg" alt="${esc(text)}" width="1200" height="630" loading="lazy">
               <span>${t('admin_cards_download')}</span>
             </a>`).join('')}
         </div>
       </details>`;
   }
-  const CARD_TEXTS = ['Zettel ziehen war gestern.', 'So geht Wichteln.', 'Ohne Zettel, ohne Hut.', 'Kein Papier. Kein Schummeln. Kein Verplappern.', 'Wichteln ohne Zettelchaos.'];
+  const CARDS = {
+    de: { dir: '/og', texts: ['Zettel ziehen war gestern.', 'So geht Wichteln.', 'Ohne Zettel, ohne Hut.', 'Kein Papier. Kein Schummeln. Kein Verplappern.', 'Wichteln ohne Zettelchaos.'] },
+    en: { dir: '/og/en', texts: ['Drawing slips is so last year.', 'Secret Santa, made simple.', 'No slips. No hat.', 'No paper. No peeking. No spoilers.'] },
+  };
 
   function linkError(text) {
     const msg = document.getElementById('linkMsg');

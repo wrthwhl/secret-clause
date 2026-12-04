@@ -1076,7 +1076,7 @@ const query = (req) => (req.originalUrl.includes('?') ? req.originalUrl.slice(re
 // preview tags filled in: the round's name and organiser, and a preview image. Each kind of
 // link to a round always gets the same image, since apps cache a link's preview the first time they see it.
 
-// Joining shows Santa behind the gift, a round Santa with sunglasses.
+// Which pictures a link to join and a link to a round can show.
 const PREVIEW_IMAGES = { 'join.html': [2, 5], 'round.html': [1, 3, 4] };
 const templates = new Map();
 

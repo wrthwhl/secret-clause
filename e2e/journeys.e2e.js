@@ -228,10 +228,11 @@ test('the release check sends one SMS to the app admin and waits until it arrive
   expect(inbox('+41790000000')).toHaveLength(1);
 });
 
-test('the German organiser page offers the pictures to download', async ({ person }) => {
+test('the organiser page offers the pictures to download in its language', async ({ person }) => {
   const organiser = await person();
   await createRound(organiser, { name: 'Pictures' });
-  await expect(organiser.locator('.cards')).toHaveCount(0); // the pictures are in German
+  await organiser.locator('.cards summary').click();
+  await expect(organiser.locator('.card-grid a').first()).toHaveAttribute('href', '/og/en/1.jpg');
   await organiser.getByText('DE', { exact: true }).click();
   await organiser.locator('.cards summary').click();
   const [download] = await Promise.all([organiser.waitForEvent('download'), organiser.locator('.card-grid a').nth(1).click()]);

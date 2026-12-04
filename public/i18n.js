@@ -547,7 +547,6 @@
   window.icon = (name, cls = '') => `<svg class="ico${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
   window.iconRing = (name) => `<span class="icon-ring" aria-hidden="true"><svg viewBox="0 0 24 24">${ICONS[name]}</svg></span>`;
   // Santa as a picture, for pages where people wait or decide
-  window.santaPic = (name) => `<img class="santa-pic" src="/santa-${name}-small.webp" alt="" width="422" height="480">`;
   // Changes the page with a short fade. What both versions share, such as Santa, stays in place.
   window.smoothly = (change) => (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches
     ? document.startViewTransition(change).updateCallbackDone : change());
