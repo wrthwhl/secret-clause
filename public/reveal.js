@@ -7,13 +7,6 @@
   const FRAME_MS = 1000 / 24, CLOSE_SPEED = 3;
   const OPEN_FOR = FRAMES * FRAME_MS + 3000; // the movement, then time to read; the first time the coat then closes by itself
 
-  // Everyone in a round sees the same Santa, a man or a woman. Taken from the names, so it stays the same on every visit.
-  function pickSanta(round, members) {
-    let sum = 0;
-    for (const c of [round, ...[...members].sort()].join()) sum = (sum * 31 + c.codePointAt(0)) % 9973;
-    return sum % 2 ? 'woman' : 'man';
-  }
-
   // The sound of the coat. Web Audio, because it stays quiet when an iPhone is set to silent.
   // Set up during a tap, so the browser also lets it play later, when the coat closes by itself.
   function coatSound(file) {
@@ -114,7 +107,7 @@
     const stage = card.querySelector('.reveal-stage');
     const ctx = stage.getContext('2d', { willReadFrequently: true });
     const sheet = new Image();
-    const santa = pickSanta(round, members);
+    const santa = santaOf(round); // the same Santa as on the round's other pages (santa.js)
     sheet.src = `/santa-reveal-${santa}.webp`;
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const soundFile = still ? null : fetch(`/santa-reveal-${santa}.mp3`).then(r => r.ok ? r.arrayBuffer() : Promise.reject(new Error('no sound')));

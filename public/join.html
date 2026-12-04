@@ -39,12 +39,14 @@
 <script>
   const slug = location.pathname.split('/').pop(); // the join link's own code
   let roundSlug = ''; // the round's permanent address
+  let roundName = '';
 
   async function load() {
     const r = await fetch(`/api/draws/${slug}`);
     const data = await r.json().catch(() => ({}));
     if (!r.ok) { document.getElementById('mainCard').innerHTML = `<p style="color:var(--red)">${esc(errorText(data) || t('draw_not_found'))}</p>`; return; }
     roundSlug = data.slug;
+    roundName = data.name;
     // The server-side title is the German link preview text; in the tab, follow the page language.
     document.title = `${data.name} · Secret Clause`;
 
@@ -177,7 +179,7 @@
   function renderJoined(name, phone) {
     $('mainCard').innerHTML = `
       <div style="text-align:center;padding:1rem 0">
-        <div class="big-icon" style="display:flex;justify-content:center">${santaFilm('wink', true)}</div>
+        <div class="big-icon" style="display:flex;justify-content:center">${santaFilm('wink', true, roundName)}</div>
         <p style="font-family:'Playfair Display',serif;font-size:1.3rem;color:var(--green)">${th('join_success', {name})}</p>
         <p style="color:var(--muted);font-size:0.875rem;margin-top:0.5rem">${th('join_sms_notice', {phone: formatPhone(phone)})}</p>
         <p style="margin-top:1.5rem"><a href="/draws/${encodeURIComponent(roundSlug)}" style="font-size:0.875rem;color:var(--muted)">${t('join_check_later')}</a></p>

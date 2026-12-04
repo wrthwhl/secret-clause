@@ -37,11 +37,13 @@
 <script>
   const inviteToken = location.pathname.split('/').pop();
   let roundLink = '/draws';
+  let roundName = '';
 
   async function load() {
     const r = await fetch(`/api/invite/${inviteToken}`);
     const data = await r.json();
     const card = document.getElementById('mainCard');
+    roundName = data.drawName;
     if (data.slug) roundLink = `/draws/${encodeURIComponent(data.slug)}`;
 
     if (!r.ok) {
@@ -62,7 +64,7 @@
 
     card.innerHTML = `
       <div style="text-align:center;padding:0.5rem 0 1rem">
-        <div class="big-icon" style="display:flex;justify-content:center">${santaFilm('wink')}</div>
+        <div class="big-icon" style="display:flex;justify-content:center">${santaFilm('wink', false, roundName)}</div>
         <p style="font-family:'Playfair Display',serif;font-size:1.2rem">${th('accept_invited_by', {owner: data.ownerName})}</p>
         <p style="font-family:'Playfair Display',serif;font-size:1.5rem;color:var(--green);margin-top:0.3rem">${esc(data.drawName)}</p>
         <p style="color:var(--muted);font-size:0.875rem;margin-top:0.75rem">${th('accept_desc', {name: data.name})}</p>
@@ -85,7 +87,7 @@
 
       smoothly(() => { document.getElementById('mainCard').innerHTML = `
         <div style="text-align:center;padding:1rem 0">
-          <div class="big-icon" style="display:flex;justify-content:center">${santaFilm('wink', true)}</div>
+          <div class="big-icon" style="display:flex;justify-content:center">${santaFilm('wink', true, roundName)}</div>
           <p style="font-family:'Playfair Display',serif;font-size:1.3rem;color:var(--green)">${t('accept_success')}</p>
           <p style="color:var(--muted);font-size:0.875rem;margin-top:0.5rem">${t('accept_sms')}</p>
           <p style="margin-top:1.5rem"><a href="${roundLink}" style="font-size:0.875rem;color:var(--muted)">${t('accept_check_later')}</a></p>

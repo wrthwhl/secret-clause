@@ -236,7 +236,7 @@
         <span class="badge ${drawn ? 'badge-green' : 'badge-gold'}">${drawn ? t('admin_badge_drawn') : t('admin_badge_open')}</span>
       </div>
 
-      ${drawn && justDrawn ? santaFilm('draw', true) : ''}
+      ${drawn && justDrawn ? santaFilm('draw', true, data.name) : ''}
       ${data.isTest ? `<div class="test-banner">${icon('flask')} ${t('admin_test_banner')}</div>` : ''}
       ${renderAlert(data, drawn)}
 
@@ -587,7 +587,7 @@
   }
   const CARDS = {
     de: { dir: '/og', texts: ['Zettel ziehen war gestern.', 'So geht Wichteln.', 'Ohne Zettel, ohne Hut.', 'Kein Papier. Kein Schummeln. Kein Verplappern.', 'Wichteln ohne Zettelchaos.'] },
-    en: { dir: '/og/en', texts: ['Drawing slips is so last year.', 'Secret Santa, made simple.', 'No slips. No hat.', 'No paper. No peeking. No spoilers.'] },
+    en: { dir: '/og/en', texts: ['Drawing slips is so last year.', 'Secret Santa, made simple.', 'No slips. No hat.', 'No paper. No peeking. No spoilers.', 'Secret Santa without the paper chaos.'] },
   };
 
   function linkError(text) {
