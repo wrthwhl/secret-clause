@@ -10,6 +10,7 @@
     "test": "vitest run --dir test",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
+    "screenshots": "SCREENSHOTS=1 playwright test readme-screenshots",
     "check:live": "node scripts/check-live.js",
     "check:sms": "node scripts/check-sms.js"
   },
