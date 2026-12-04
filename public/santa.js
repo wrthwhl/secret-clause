@@ -5,8 +5,9 @@
 
   // Each film is one file with all its pictures, "columns" in a row. "order" says which picture follows which.
   const FILMS = {
-    // Lowers the sunglasses, winks for a moment, and puts them back on.
-    wink: { w: 422, h: 480, columns: 8, order: [...range(0, 38), ...Array(24).fill(38), ...range(38, 0)], still: 0 },
+    // Lowers the sunglasses, looks at you, winks, and puts them back on.
+    // Pictures 0-30 lower the glasses, 31-34 both eyes open, 35-38 the wink, 39 eyes open again.
+    wink: { w: 422, h: 480, columns: 8, order: [...range(0, 34), ...Array(8).fill(34), ...range(35, 38), ...Array(10).fill(38), ...Array(8).fill(39), ...range(34, 31), ...range(30, 0)], still: 0 },
     // Shuffles the gifts twice. Backwards looks like another swap, because the gifts are all the same.
     draw: { w: 480, h: 470, columns: 6, order: [...range(0, 11), ...range(11, 0), ...range(0, 11), ...range(11, 0), ...range(12, 34)], still: 34 },
   };
