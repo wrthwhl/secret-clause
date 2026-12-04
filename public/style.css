@@ -238,7 +238,7 @@ dialog.ask::backdrop { background: rgb(0 0 0 / 0.55); }
 
 .santa-pic { view-transition-name: santa; display: block; width: fit-content; height: 11rem; margin: 0 auto 1rem; }
 .santa-pic canvas { display: block; height: 100%; width: auto; }
-.santa-pic[name="draw"] { height: 14rem; }
+.santa-pic[name^="draw"] { height: 14rem; }
 .page:has(.santa-pic, .reveal-stage) .pine { display: none; } /* one Santa is enough */
 
 /* Pictures to download */

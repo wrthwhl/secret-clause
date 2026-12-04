@@ -14,6 +14,8 @@
     'wink-woman': { w: 422, h: 480, columns: 8, order: [...range(0, 30), ...Array(8).fill(30), ...range(31, 40), ...Array(10).fill(40), ...range(39, 0)], still: 0 },
     // Shuffles the gifts twice. Backwards looks like another swap, because the gifts are all the same.
     draw: { w: 480, h: 470, columns: 6, order: [...range(0, 11), ...range(11, 0), ...range(0, 11), ...range(11, 0), ...range(12, 34)], still: 34 },
+    // Her video, repaired the same way: pictures 0-9 shuffle, 10-44 hands up.
+    'draw-woman': { w: 480, h: 450, columns: 6, order: [...range(0, 9), ...range(9, 0), ...range(0, 9), ...range(9, 0), ...range(10, 44)], still: 44 },
   };
   const sheets = {};
   function load(name) {

@@ -17,7 +17,7 @@ const checks = [
   ['rounds need a login', '/api/my-draws', 401],
   ['unknown organiser', '/api/admin/check-live', 404],
   ['result page', '/reveal.js', 200, /renderReveal/],
-  ...['reveal-man', 'reveal-woman', 'wink', 'wink-woman', 'draw', 'sunglasses'].map(n => [`Santa: ${n}`, `/santa-${n}.webp`, 200]),
+  ...['reveal-man', 'reveal-woman', 'wink', 'wink-woman', 'draw', 'draw-woman', 'sunglasses'].map(n => [`Santa: ${n}`, `/santa-${n}.webp`, 200]),
   ...['man', 'woman'].map(n => [`Santa's sound: ${n}`, `/santa-reveal-${n}.mp3`, 200]),
   ...[1, 2, 3, 4].map(n => [`English picture ${n}`, `/og/en/${n}.jpg`, 200]),
   ...[1, 2, 3, 4, 5].map(n => [`preview image ${n}`, `/og/${n}.jpg`, 200]),
