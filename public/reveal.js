@@ -4,7 +4,8 @@
   const FRAMES = 36, COLUMNS = 6, W = 640, H = 456;
   // Where the name fits on the shirt.
   const SHIRT = { x: 218, y: 222, w: 204, h: 104 };
-  const FRAME_MS = 1000 / 24, CLOSE_SPEED = 2.5;
+  const FRAME_MS = 1000 / 24, CLOSE_SPEED = 3;
+  const OPEN_FOR = 6000; // then the coat closes by itself
 
   // Everyone in a round sees the same Santa, a man or a woman. Taken from the names, so it stays the same on every visit.
   function pickSanta(round, members) {
@@ -14,15 +15,21 @@
   }
 
   // The sound of the coat. Web Audio, because it stays quiet when an iPhone is set to silent.
-  async function playSound(file) {
+  // Set up during a tap, so the browser also lets it play later, when the coat closes by itself.
+  function coatSound(file) {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx || !file) return;
+    if (!AudioCtx) return () => {};
     const audio = new AudioCtx();
-    const source = audio.createBufferSource();
-    source.buffer = await audio.decodeAudioData(await file);
-    source.connect(audio.destination);
-    source.onended = () => audio.close();
-    source.start();
+    const buffer = file.then(data => audio.decodeAudioData(data));
+    return async opening => {
+      const source = audio.createBufferSource();
+      const volume = audio.createGain();
+      source.buffer = await buffer;
+      source.playbackRate.value = opening ? 1 : 1.4;
+      volume.gain.value = opening ? 1 : 0.6;
+      source.connect(volume).connect(audio.destination);
+      source.start(0, opening ? 0 : 0.3);
+    };
   }
 
   // Splits a name at spaces and hyphens into lines that fit, as large as possible. Null if it would get too small.
@@ -110,12 +117,12 @@
     const santa = pickSanta(round, members);
     sheet.src = `/santa-reveal-${santa}.webp`;
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const sound = still ? null : fetch(`/santa-reveal-${santa}.mp3`).then(r => r.ok ? r.arrayBuffer() : Promise.reject(new Error('no sound')));
-    sound?.catch(() => {});
+    const soundFile = still ? null : fetch(`/santa-reveal-${santa}.mp3`).then(r => r.ok ? r.arrayBuffer() : Promise.reject(new Error('no sound')));
+    soundFile?.catch(() => {});
     const loaded = Promise.all([sheet.decode(), document.fonts.load("700 40px 'Playfair Display'").catch(() => {})]);
     // Shown only when complete, so Santa never appears half drawn.
     let ready = false, mask = null, open = false;
-    let frame = 0, last = 0, running = false;
+    let frame = 0, last = 0, running = false, timer, sound;
     loaded.then(() => {
       ready = true;
       // Part of the name already shows where the coat is open.
@@ -133,8 +140,8 @@
       running = open ? frame < FRAMES - 1 : frame > 0;
       if (running) requestAnimationFrame(step);
     };
-    // A tap opens the coat, the next one closes it again.
-    btn.onclick = () => {
+    // A tap opens the coat. The next one closes it, or it closes by itself.
+    const toggle = () => {
       open = !open;
       btn.classList.toggle('open', open);
       btn.setAttribute('aria-expanded', open);
@@ -148,11 +155,16 @@
         frame = open ? FRAMES - 1 : 0;
         return draw(ctx, sheet, frame, mask);
       }
-      if (open) playSound(sound?.then(data => data.slice(0))).catch(() => {}); // a copy, because playing uses it up
+      sound ||= coatSound(soundFile);
+      Promise.resolve(sound(open)).catch(() => {});
+      clearTimeout(timer);
+      // Not while someone needs the name below Santa: there is nothing on the shirt to read.
+      if (open && mask) timer = setTimeout(() => { if (open && btn.isConnected) toggle(); }, OPEN_FOR);
       if (running) return;
       running = true;
       last = performance.now();
       requestAnimationFrame(step);
     };
+    btn.onclick = toggle;
   };
 })();
