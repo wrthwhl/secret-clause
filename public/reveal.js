@@ -81,7 +81,7 @@
     ctx.putImageData(area, SHIRT.x, SHIRT.y);
   }
 
-  window.renderReveal = function (card, { round, me, receiver, members }) {
+  window.renderReveal = function (card, { round, me, receiver, members, santa: who }) {
     const touch = matchMedia('(pointer: coarse)').matches;
     const others = members.some(m => m !== me);
     card.innerHTML = `
@@ -107,7 +107,7 @@
     const stage = card.querySelector('.reveal-stage');
     const ctx = stage.getContext('2d', { willReadFrequently: true });
     const sheet = new Image();
-    const santa = santaOf(round); // the same Santa as on the round's other pages (santa.js)
+    const santa = who || santaOf(round); // the same Santa as on the round's other pages (santa.js)
     sheet.src = `/santa-reveal-${santa}.webp`;
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const soundFile = still ? null : fetch(`/santa-reveal-${santa}.mp3`).then(r => r.ok ? r.arrayBuffer() : Promise.reject(new Error('no sound')));

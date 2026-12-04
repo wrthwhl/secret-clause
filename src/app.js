@@ -187,6 +187,10 @@ const OWNER_OTP_MAX_ATTEMPTS = 5;
 app.use(express.json());
 app.use(cookieParser());
 app.use(express.static(join(process.cwd(), 'public')));
+// Pages for developing only, such as /dev/animations.html. Never on the live site: Netlify publishes public/ alone.
+if (!process.env.AWS_LAMBDA_FUNCTION_NAME && process.env.NODE_ENV !== 'production') {
+  app.use('/dev', express.static(join(process.cwd(), 'dev')));
+}
 
 const minParticipants = (draw) => (draw.is_test ? 2 : 3);
 

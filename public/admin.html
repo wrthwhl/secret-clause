@@ -236,7 +236,7 @@
         <span class="badge ${drawn ? 'badge-green' : 'badge-gold'}">${drawn ? t('admin_badge_drawn') : t('admin_badge_open')}</span>
       </div>
 
-      ${drawn && justDrawn ? santaFilm('draw', true, data.name) : ''}
+      ${drawn && justDrawn ? santaFilm('draw', { play: true, round: data.name }) : ''}
       ${data.isTest ? `<div class="test-banner">${icon('flask')} ${t('admin_test_banner')}</div>` : ''}
       ${renderAlert(data, drawn)}
 

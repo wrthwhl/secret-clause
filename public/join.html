@@ -179,7 +179,7 @@
   function renderJoined(name, phone) {
     $('mainCard').innerHTML = `
       <div style="text-align:center;padding:1rem 0">
-        <div class="big-icon" style="display:flex;justify-content:center">${santaFilm('wink', true, roundName)}</div>
+        <div class="big-icon" style="display:flex;justify-content:center">${santaFilm('wink', { play: true, round: roundName })}</div>
         <p style="font-family:'Playfair Display',serif;font-size:1.3rem;color:var(--green)">${th('join_success', {name})}</p>
         <p style="color:var(--muted);font-size:0.875rem;margin-top:0.5rem">${th('join_sms_notice', {phone: formatPhone(phone)})}</p>
         <p style="margin-top:1.5rem"><a href="/draws/${encodeURIComponent(roundSlug)}" style="font-size:0.875rem;color:var(--muted)">${t('join_check_later')}</a></p>
