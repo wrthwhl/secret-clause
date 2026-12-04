@@ -1,5 +1,86 @@
-// Shows who someone gives to. Santa hides the name until he is tapped, on every visit.
+// Shows who someone gives to. Santa hides the name under his coat until he is tapped, on every visit.
 (function () {
+  // The pictures of the movement, side by side in one file: 6 in a row.
+  const FRAMES = 36, COLUMNS = 6, W = 640, H = 456;
+  // Where the name fits on the shirt.
+  const SHIRT = { x: 218, y: 222, w: 204, h: 104 };
+  const FRAME_MS = 1000 / 24;
+
+  // Everyone in a round sees the same Santa, a man or a woman. Taken from the names, so it stays the same on every visit.
+  function pickSanta(round, members) {
+    let sum = 0;
+    for (const c of [round, ...[...members].sort()].join()) sum = (sum * 31 + c.codePointAt(0)) % 9973;
+    return sum % 2 ? 'woman' : 'man';
+  }
+
+  // The sound of the coat. Web Audio, because it stays quiet when an iPhone is set to silent.
+  async function playSound(file) {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx || !file) return;
+    const audio = new AudioCtx();
+    const source = audio.createBufferSource();
+    source.buffer = await audio.decodeAudioData(await file);
+    source.connect(audio.destination);
+    source.onended = () => audio.close();
+    source.start();
+  }
+
+  // Splits a name at spaces and hyphens into lines that fit, as large as possible. Null if it would get too small.
+  function fitName(ctx, name) {
+    const words = name.match(/[^\s-]+-?/g) || [name];
+    for (let size = 54; size >= 24; size -= 2) {
+      ctx.font = `700 ${size}px 'Playfair Display', Georgia, serif`;
+      const lines = [];
+      for (const word of words) {
+        const last = lines[lines.length - 1];
+        const joined = last && (last.endsWith('-') ? last + word : `${last} ${word}`);
+        if (joined && ctx.measureText(joined).width <= SHIRT.w) lines[lines.length - 1] = joined;
+        else lines.push(word);
+      }
+      const fits = lines.every(line => ctx.measureText(line).width <= SHIRT.w);
+      if (fits && lines.length * size * 1.1 <= SHIRT.h) return { lines, size };
+    }
+    return null;
+  }
+
+  // How strongly the name covers each point of the shirt.
+  function nameMask(name) {
+    const canvas = document.createElement('canvas');
+    canvas.width = SHIRT.w;
+    canvas.height = SHIRT.h;
+    const ctx = canvas.getContext('2d');
+    const fit = fitName(ctx, name);
+    if (!fit) return null;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const top = (SHIRT.h - (fit.lines.length - 1) * fit.size * 1.1) / 2;
+    fit.lines.forEach((line, i) => ctx.fillText(line, SHIRT.w / 2, top + i * fit.size * 1.1));
+    return ctx.getImageData(0, 0, SHIRT.w, SHIRT.h).data;
+  }
+
+  function draw(ctx, sheet, frame, mask) {
+    ctx.clearRect(0, 0, W, H);
+    ctx.drawImage(sheet, (frame % COLUMNS) * W, Math.floor(frame / COLUMNS) * H, W, H, 0, 0, W, H);
+    if (!mask) return;
+    const area = ctx.getImageData(SHIRT.x, SHIRT.y, SHIRT.w, SHIRT.h);
+    const px = area.data;
+    const onShirt = i => px[i + 1] > 105 && px[i] - px[i + 1] < 60 && px[i] - px[i + 2] > 8;
+    const print = i => {
+      const a = mask[i + 3] / 255;
+      px[i] *= 1 - a * 0.9;
+      px[i + 1] *= 1 - a * 0.68;
+      px[i + 2] *= 1 - a * 0.76;
+    };
+    // From the middle of each row outwards, up to the coat or the dark outline of a hand.
+    const middle = Math.round(W / 2) - SHIRT.x;
+    for (let y = 0; y < SHIRT.h; y++) {
+      const at = x => (y * SHIRT.w + x) * 4;
+      for (let x = middle; x < SHIRT.w && onShirt(at(x)); x++) print(at(x));
+      for (let x = middle - 1; x >= 0 && onShirt(at(x)); x--) print(at(x));
+    }
+    ctx.putImageData(area, SHIRT.x, SHIRT.y);
+  }
+
   window.renderReveal = function (card, { round, me, receiver, members }) {
     const touch = matchMedia('(pointer: coarse)').matches;
     const others = members.some(m => m !== me);
@@ -8,10 +89,7 @@
         <p class="reveal-label" style="color:var(--gold)">${esc(round)}</p>
         <p class="reveal-label" style="margin-top:0.75rem">${th('view_giving_to', { name: me })}</p>
         <button class="reveal-santa" id="revealBtn">
-          <span class="reveal-stage">
-            <img class="reveal-head" src="/santa-head.webp" alt="" width="633" height="430">
-            <img class="reveal-gift" src="/santa-gift.webp" alt="" width="633" height="495">
-          </span>
+          <canvas class="reveal-stage" width="${W}" height="${H}" aria-hidden="true"></canvas>
           <span class="reveal-tap">${t(touch ? 'view_tap' : 'view_click')}</span>
         </button>
         <div class="reveal-result" aria-live="polite" id="revealed"></div>
@@ -27,15 +105,41 @@
     `;
     const btn = card.querySelector('#revealBtn');
     const stage = card.querySelector('.reveal-stage');
-    // Shown only when complete, so Santa never appears with the gift half drawn.
-    Promise.allSettled([...stage.children].map(img => img.decode())).then(() => stage.classList.add('ready'));
+    const ctx = stage.getContext('2d', { willReadFrequently: true });
+    const sheet = new Image();
+    const santa = pickSanta(round, members);
+    sheet.src = `/santa-reveal-${santa}.webp`;
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const sound = still ? null : fetch(`/santa-reveal-${santa}.mp3`).then(r => r.ok ? r.arrayBuffer() : Promise.reject(new Error('no sound')));
+    sound?.catch(() => {});
+    const loaded = Promise.all([sheet.decode(), document.fonts.load("700 40px 'Playfair Display'").catch(() => {})]);
+    // Shown only when complete, so Santa never appears half drawn.
+    let ready = false, mask = null;
+    loaded.then(() => {
+      ready = true;
+      // Part of the name already shows where the coat is open.
+      mask = nameMask(receiver);
+      if (!btn.disabled) draw(ctx, sheet, 0, mask);
+      stage.classList.add('ready');
+    }, () => {});
     btn.onclick = () => {
       btn.disabled = true;
       btn.classList.add('open');
-      // The name is added only now, so nothing on the page gives it away before.
+      // The whole name is added to the page only now.
+      // Below Santa it is for screen readers, and for names that don't fit on the shirt.
       card.querySelector('#revealed').innerHTML = `
-        <div class="reveal-name">${esc(receiver)}</div>
+        <div class="reveal-name${mask ? ' on-shirt' : ''}">${esc(receiver)}</div>
         <p class="reveal-label">${t('view_keep_secret')}</p>`;
+      if (!ready) return;
+      if (still) return draw(ctx, sheet, FRAMES - 1, mask);
+      playSound(sound).catch(() => {});
+      const start = performance.now();
+      const step = now => {
+        const frame = Math.max(0, Math.min(FRAMES - 1, Math.floor((now - start) / FRAME_MS)));
+        draw(ctx, sheet, frame, mask);
+        if (frame < FRAMES - 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
     };
   };
 })();

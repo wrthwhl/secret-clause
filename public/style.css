@@ -215,7 +215,7 @@ input::placeholder { color: var(--muted); opacity: 0.55; }
 .link-stats { display: flex; flex-wrap: wrap; gap: 0.3rem; list-style: none; margin: 0.35rem 0 0; padding: 0; }
 .link-stats li { padding: 0.1rem 0.5rem; border-radius: 20px; background: var(--green-soft); color: var(--muted); font-size: 0.75rem; white-space: nowrap; }
 
-dialog.ask { margin: auto; max-width: min(26rem, calc(100vw - 2rem)); padding: 1.25rem; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--fg); }
+dialog.ask { margin: auto; max-width: min(30rem, calc(100vw - 2rem)); padding: 1.25rem; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--fg); }
 dialog.ask::backdrop { background: rgb(0 0 0 / 0.55); }
 .ask p { overflow-wrap: anywhere; }
 .ask-buttons { display: flex; gap: 0.6rem; margin-top: 1rem; }
@@ -225,40 +225,20 @@ dialog.ask::backdrop { background: rgb(0 0 0 / 0.55); }
 .reveal-santa { display: block; width: 100%; padding: 0; margin-top: 1rem; background: none; border: none; font: inherit; color: var(--fg); cursor: pointer; border-radius: 10px; }
 .reveal-santa:focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; }
 .reveal-santa:disabled { cursor: default; }
-.reveal-stage { display: block; position: relative; aspect-ratio: 633 / 720; width: min(15rem, 75%); margin: 0 auto; overflow: hidden; opacity: 0; transition: opacity 0.3s; }
+.reveal-stage { display: block; position: relative; left: 50%; transform: translateX(-50%); width: min(30rem, calc(100% + 6rem)); height: auto; aspect-ratio: 640 / 456; -webkit-mask-image: linear-gradient(#000 82%, transparent 99%); mask-image: linear-gradient(#000 82%, transparent 99%); opacity: 0; transition: opacity 0.3s; } /* up to the edges of the card */
 .reveal-stage.ready { opacity: 1; }
-/* Two layers: the head, and in front of it the gift with both arms. Only transforms move, which stays smooth. */
-.reveal-stage img { position: absolute; left: 0; width: 100%; height: auto; will-change: transform; }
-.reveal-head { top: 0; transform-origin: 50% 90%; }
-.reveal-gift { top: calc(225 / 720 * 100%); }
-.reveal-santa:not(:disabled):hover .reveal-gift { transform: translateY(1.5%); }
-.reveal-gift { transition: transform 0.2s ease-out; }
-/* He takes a little swing up, lowers the gift by 100 of the picture's 720 pixels, and it settles. */
-.reveal-santa.open .reveal-gift { transform: translateY(20.2%); animation: lower-gift 1.1s backwards; }
-.reveal-santa.open .reveal-head { animation: show-face 1.1s; }
-@keyframes lower-gift {
-  0%   { transform: translateY(0); animation-timing-function: ease-in-out; }
-  18%  { transform: translateY(-1.4%); animation-timing-function: cubic-bezier(0.5, 0, 0.2, 1); }
-  72%  { transform: translateY(21.8%); animation-timing-function: ease-in-out; }
-  100% { transform: translateY(20.2%); }
-}
-@keyframes show-face {
-  0%, 25% { transform: none; animation-timing-function: ease-out; }
-  60%  { transform: translateY(-1%) rotate(-2.5deg); animation-timing-function: ease-in-out; }
-  82%  { transform: rotate(1.2deg); animation-timing-function: ease-in-out; }
-  100% { transform: none; }
-}
 /* The hint and the name share one place, so the page doesn't jump. */
 .reveal-tap { display: block; height: 2rem; margin-top: 1rem; color: var(--gold); font-weight: 500; transition: opacity 0.25s; }
 .reveal-santa.open .reveal-tap { opacity: 0; }
-.reveal-result { min-height: 5.5rem; margin-top: -2rem; }
+.reveal-result { min-height: 2.5rem; margin-top: -2rem; }
+.reveal-name.on-shirt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .reveal-result .reveal-name { margin-top: 0; overflow-wrap: anywhere; }
-.reveal-result > * { animation: reveal-name 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) 0.65s backwards; }
-.reveal-result > * + * { animation-delay: 0.85s; }
+.reveal-result > * { animation: reveal-name 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) 1.1s backwards; }
+.reveal-result > * + * { animation-delay: 1.3s; }
 @keyframes reveal-name { from { opacity: 0; transform: translateY(0.8rem); } }
 
 .santa-pic { view-transition-name: santa; display: block; width: auto; height: 11rem; margin: 0 auto 1rem; }
-.page:has(.santa-pic) .pine { display: none; } /* one Santa is enough */
+.page:has(.santa-pic, .reveal-stage) .pine { display: none; } /* one Santa is enough */
 
 /* Pictures to download */
 .cards { margin-top: 0.75rem; }
