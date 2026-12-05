@@ -43,5 +43,6 @@ Always: her mouth stays closed, she never speaks, laughs out loud or makes vocal
 - **Name the character** (in Flow: `@Mr Clause`, `@Mrs Clause`) instead of "the man" or "Santa".
 - **Say the mood of the scene in the prompt.** The descriptions only set the default: he looks a little grumpy, she looks playful.
 - **"Exactly two arms and two hands"** in every prompt.
+- **Sound in clips:** only the natural sounds of the scene. No music, no jingles, no sleigh bells, no voices.
 - **Background:** always a solid bright green (`#00FF00`), so it can be keyed out. Dark green in the scene, like the gift ribbon on card 4, is fine; avoid bright or light green, which keys out with the background. His navy cap would suffer on a blue background. Some older card scenes are on blue; `graphics/work/keyblue.py` keys those.
 - **Video between two pictures:** never ask for one thing in two ways ("the same size as the others" and "as in the last frame"), or the clip and the end picture won't match.
