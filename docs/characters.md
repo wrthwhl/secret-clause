@@ -1,4 +1,4 @@
-# Mr Clause and Ms Clause
+# Mr Clause and Mrs Clause
 
 The two characters who run Secret Clause. They are Santas in disguise: sunglasses, a cap and a fake moustache. The names play on the app's name.
 
@@ -20,11 +20,11 @@ Mannerisms: a grumpy frown that melts into a warm little smile; a slow, knowing 
 Always: his mouth stays closed, he never speaks, laughs out loud or makes vocal sounds. He handles gifts gently, holding each box by its sides, never by the ribbon. He always has exactly two hands.
 ```
 
-## Ms Clause
+## Mrs Clause
 
 | Portrait | Character sheet |
 |---|---|
-| ![Ms Clause, portrait](characters/ms-clause-portrait.jpg) | ![Ms Clause, front, three-quarter and back view](characters/ms-clause-sheet.jpg) |
+| ![Mrs Clause, portrait](characters/mrs-clause-portrait.jpg) | ![Mrs Clause, front, three-quarter and back view](characters/mrs-clause-sheet.jpg) |
 
 ```
 Looks: an elderly woman with long wavy white hair, round black sunglasses and a dark red flat cap. She always wears a fake dark brown handlebar moustache with curled ends, with no tape on it, and she has no beard. She wears a long red wool coat reaching to her thighs, with wide lapels, a single row of buttons down the middle and white fur cuffs, red trousers, dark grey boots and white gloves. The coat is closed unless the scene says she opens it.
@@ -40,7 +40,7 @@ Always: her mouth stays closed, she never speaks, laughs out loud or makes vocal
 
 - **Spell out the moustache in every prompt:** "a fake dark brown handlebar moustache with curled ends, with no tape on it". A character reference alone does not hold it; earlier pictures came out with no fake moustache or with tape.
 - **Attach a reference picture**, such as the portrait or an earlier scene, and say "in exactly the same cartoon drawing style as the attached picture".
-- **Name the character** (in Flow: `@Mr Clause`, `@Ms Clause`) instead of "the man" or "Santa".
+- **Name the character** (in Flow: `@Mr Clause`, `@Mrs Clause`) instead of "the man" or "Santa".
 - **Say the mood of the scene in the prompt.** The descriptions only set the default: he looks a little grumpy, she looks playful.
 - **"Exactly two arms and two hands"** in every prompt.
 - **Background:** a solid colour the scene doesn't use, so it can be keyed out. Use pure green (`#00FF00`) when anything in the scene is blue, and pure blue otherwise.
