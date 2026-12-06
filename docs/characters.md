@@ -39,7 +39,7 @@ Always: her mouth stays closed, she never speaks, laughs out loud or makes vocal
 ## Rules for new pictures and clips
 
 - **Spell out the moustache in every prompt:** "a fake dark brown handlebar moustache with curled ends, with no tape on it". A character reference alone does not hold it; earlier pictures came out with no fake moustache or with tape.
-- **Attach a reference picture**, such as the portrait or an earlier scene, and say "in exactly the same cartoon drawing style as the attached picture".
+- **Reference the character, don't attach the portrait.** In Flow, `@Mr Clause` and `@Mrs Clause` already bring in their portraits. Attach only scene pictures: the picture to edit, or the first and last frame of a clip. When you edit an attached picture, add "in exactly the same cartoon drawing style as the attached picture". In tools without character references, attach the portrait instead.
 - **Name the character** (in Flow: `@Mr Clause`, `@Mrs Clause`) instead of "the man" or "Santa".
 - **Say the mood of the scene in the prompt.** The descriptions only set the default: he looks a little grumpy, she looks playful.
 - **"Exactly two arms and two hands"** in every prompt.
