@@ -94,14 +94,19 @@
     ctx.putImageData(image, name.x, name.y);
   }
 
-  window.renderReveal = function (card, { round, me, receiver, members, santa: who }) {
+  // On the organiser's page right after the draw, the draw clip plays first and the camera then zooms in on Santa,
+  // whose card clip starts exactly where the draw clip ends.
+  const DRAW_MS = 96 * 83, ZOOM_MS = 1200;
+
+  window.renderReveal = function (card, { round, me, receiver, members, santa: who, afterDraw = false }) {
     const touch = matchMedia('(pointer: coarse)').matches;
     const others = members.some(m => m !== me);
     card.innerHTML = `
       <div class="reveal-card">
         <p class="reveal-label" style="color:var(--gold)">${esc(round)}</p>
         <p class="reveal-label" style="margin-top:0.75rem">${th('view_giving_to', { name: me })}</p>
-        <button class="reveal-santa" id="revealBtn" aria-expanded="false" aria-controls="revealed">
+        <button class="reveal-santa${afterDraw ? ' after-draw' : ''}" id="revealBtn" aria-expanded="false" aria-controls="revealed">
+          ${afterDraw ? `<div class="reveal-intro" aria-hidden="true"><img src="/santa-draw${(who || santaOf(round)) === 'woman' ? '-woman' : ''}.webp" alt=""></div>` : ''}
           <canvas class="reveal-stage" width="${W}" height="${H}" aria-hidden="true"></canvas>
           <span class="reveal-tap">${t(touch ? 'view_tap' : 'view_click')}</span>
         </button>
@@ -139,8 +144,22 @@
       names ||= nameOnCards(receiver.trim().split(/\s+/)[0], film);
       frame = open ? FRAMES - 1 : 0; // open if it was tapped while loading
       draw(ctx, sheet, frame, names);
-      stage.classList.add('ready');
+      if (!afterDraw) stage.classList.add('ready');
     }, () => {});
+    if (afterDraw) {
+      const intro = card.querySelector('.reveal-intro');
+      const film = intro.querySelector('img');
+      const played = new Promise(done => film.onload = () => setTimeout(done, DRAW_MS));
+      Promise.all([played, loaded]).then(() => {
+        intro.classList.add('zoom');
+        setTimeout(() => {
+          stage.classList.add('ready');
+          btn.classList.remove('after-draw');
+          intro.classList.add('done');
+          if (!open && btn.isConnected) toggle();
+        }, ZOOM_MS);
+      }, () => {});
+    }
     // Moves from wherever the card is now, so a tap in the middle of the movement turns it around.
     const step = now => {
       frame += (open ? 1 : -CLOSE_SPEED) * Math.max(0, now - last) / FRAME_MS;

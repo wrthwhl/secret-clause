@@ -1113,6 +1113,7 @@ describe('Unified login: my-draws for organisers and participants', () => {
 
     let admin = await request(app).get(`/api/admin/${adminToken}`).set('Cookie', cookie);
     expect(admin.body.myViewUrl).toBeNull();
+    expect(admin.body.myReceiver).toBeNull(); // not before the draw
 
     await triggerDraw(adminToken);
     const r = await request(app).get('/api/my-draws').set('Cookie', cookie);
@@ -1122,8 +1123,12 @@ describe('Unified login: my-draws for organisers and participants', () => {
 
     admin = await request(app).get(`/api/admin/${adminToken}`).set('Cookie', cookie);
     expect(admin.body.myViewUrl).toBe(r.body.draws[0].participant.viewUrl);
+    expect(admin.body.myName).toBe('Marco');
+    expect(['Ben', 'Clara']).toContain(admin.body.myReceiver);
     // Without a session, the admin link alone never reveals anyone's assignment.
-    expect((await request(app).get(`/api/admin/${adminToken}`)).body.myViewUrl).toBeNull();
+    const anonymous = (await request(app).get(`/api/admin/${adminToken}`)).body;
+    expect(anonymous.myViewUrl).toBeNull();
+    expect(anonymous.myReceiver).toBeNull();
   });
 
   it('a participant never sees another person’s round', async () => {

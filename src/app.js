@@ -326,6 +326,14 @@ app.get('/api/admin/:token', async (req, res) => {
   const mine = sessionPhone && draw.drawn_at
     ? participants.find(p => p.phone === sessionPhone && p.status === 'confirmed')
     : null;
+  // An organiser who takes part sees their own match right after the draw, as on their own page.
+  let myReceiver = null;
+  if (mine) {
+    const { rows: own } = await db.execute({
+      sql: 'SELECT r.name FROM assignments a JOIN participants r ON a.receiver_id = r.id WHERE a.giver_id = ?', args: [mine.id],
+    });
+    myReceiver = own[0]?.name ?? null;
+  }
 
   let testResults = null;
   if (draw.is_test && draw.drawn_at) {
@@ -359,6 +367,8 @@ app.get('/api/admin/:token', async (req, res) => {
     testLog: testResults,
     loggedIn: !!sessionPhone,
     myViewUrl: mine ? roundUrl(draw.slug) : null,
+    myName: mine?.name ?? null,
+    myReceiver,
   });
 });
 

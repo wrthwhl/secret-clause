@@ -95,6 +95,7 @@
 
 <script src="/i18n.js"></script>
 <script src="/santa.js"></script>
+<script src="/reveal.js"></script>
 <script src="/login.js"></script>
 <dialog id="stopOffer" class="ask" aria-labelledby="stopOfferText">
   <form method="dialog">
@@ -228,6 +229,8 @@
       : missing.length > 0 && data.participants.length >= minPeople);
     const pendingSuffix = pending.length ? `, ${pending.length} ${t('admin_pending_count')}` : '';
 
+    // Right after the draw, an organiser who takes part sees the draw run on into their own match.
+    const withMyMatch = data.myReceiver && !matchMedia('(prefers-reduced-motion: reduce)').matches;
     card.innerHTML = `
       <div class="meta-row">
         <span style="font-family:'Playfair Display',serif;font-size:1.2rem;flex:1;color:var(--gold)">${esc(data.name)}</span>
@@ -236,7 +239,7 @@
         <span class="badge ${drawn ? 'badge-green' : 'badge-gold'}">${drawn ? t('admin_badge_drawn') : t('admin_badge_open')}</span>
       </div>
 
-      ${drawn && justDrawn ? santaFilm('draw', { play: true, round: data.name }) : ''}
+      ${drawn && justDrawn ? (withMyMatch ? '<div id="myReveal"></div>' : santaFilm('draw', { play: true, round: data.name })) : ''}
       ${data.isTest ? `<div class="test-banner">${icon('flask')} ${t('admin_test_banner')}</div>` : ''}
       ${renderAlert(data, drawn)}
 
@@ -318,6 +321,13 @@
       <div class="divider" style="margin-top:1.25rem"></div>
       <div class="quiet-link">${linkBox('roundUrl', t('admin_round_link_label'), `${location.origin}/draws/${data.slug}`, t('admin_round_link_hint'))}</div>
     `;
+
+    // An organiser who takes part: the draw runs on into Santa showing them their own match.
+    const myReveal = document.getElementById('myReveal');
+    if (myReveal) {
+      renderReveal(myReveal, { round: data.name, me: data.myName, receiver: data.myReceiver, members: [], afterDraw: true });
+      justDrawn = false; // once; a reload shows the page without it
+    }
 
     if (!drawn) {
       document.getElementById('addName').addEventListener('keydown', e => { if (e.key === 'Enter') addParticipant(); });
