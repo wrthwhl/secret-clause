@@ -74,7 +74,7 @@ body::before {
   pointer-events: none;
 }
 .logo .pine, .hero-icon {
-  display: block; margin: 0 auto; width: 88px; height: 88px;
+  display: block; margin: 0 auto; width: auto; height: 88px; /* 4:3, both of them from the hats to the waist */
   -webkit-mask-image: linear-gradient(to bottom, #000 72%, transparent 100%);
           mask-image: linear-gradient(to bottom, #000 72%, transparent 100%);
 }
