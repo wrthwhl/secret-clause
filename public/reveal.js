@@ -108,7 +108,8 @@
 
   // On the organiser's page right after the draw, the draw clip plays first and the camera then zooms in on Santa,
   // whose card clip starts exactly where the draw clip ends.
-  const DRAW_MS = 96 * 83, ZOOM_MS = 1200;
+  // The zoom starts while the draw clip still runs (the cards are out by then) and ends a little after it.
+  const DRAW_MS = 96 * 83, ZOOM_MS = 2600, ZOOM_EARLY = 2000;
 
   window.renderReveal = function (card, { round, me, receiver, members, santa: who, afterDraw = false }) {
     const touch = matchMedia('(pointer: coarse)').matches;
@@ -164,7 +165,7 @@
     if (afterDraw) {
       const intro = card.querySelector('.reveal-intro');
       const film = intro.querySelector('img');
-      const played = new Promise(done => film.onload = () => setTimeout(done, DRAW_MS));
+      const played = new Promise(done => film.onload = () => setTimeout(done, DRAW_MS - ZOOM_EARLY));
       Promise.all([played, loaded]).then(() => {
         intro.classList.add('zoom');
         setTimeout(() => {

@@ -232,7 +232,7 @@ dialog.ask::backdrop { background: rgb(0 0 0 / 0.55); }
 /* Right after the draw: the draw clip over the stage, then a zoom onto Santa, where the card clip takes over. */
 .reveal-santa { position: relative; }
 .reveal-intro { position: absolute; top: 0; left: 50%; transform: translateX(-50%); width: min(30rem, calc(100% + 6rem)); aspect-ratio: 640 / 456; overflow: hidden; -webkit-mask-image: linear-gradient(#000 82%, transparent 99%); mask-image: linear-gradient(#000 82%, transparent 99%); transition: opacity 0.3s; pointer-events: none; }
-.reveal-intro img { position: absolute; left: 0; top: 7.9%; width: 100%; height: auto; transform-origin: 0 0; transition: transform 1.2s cubic-bezier(0.4, 0, 0.2, 1); }
+.reveal-intro img { position: absolute; left: 0; top: 7.9%; width: 100%; height: auto; transform-origin: 0 0; transition: transform 2.6s cubic-bezier(0.45, 0, 0.25, 1); } /* soft, as long as ZOOM_MS in reveal.js */
 .reveal-intro.zoom img { transform: translate(-48.57%, -14.14%) scale(1.7143); } /* the card clip's part of the draw clip */
 .reveal-intro.done { opacity: 0; }
 .reveal-santa.after-draw .reveal-tap { opacity: 0; }
