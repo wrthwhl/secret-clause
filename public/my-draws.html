@@ -25,7 +25,11 @@
   <link rel="stylesheet" href="/style.css">
   <style>
     .meta-row { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.25rem; }
-    .draw-item { padding: 0.75rem 0.85rem; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 0.5rem; }
+    .draw-item { padding: 0.75rem 0.85rem; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 0.5rem; position: relative; transition: border-color 0.15s; }
+    /* The golden button's link covers the whole card; the other buttons stay on top of it. */
+    .draw-item .card-link::after { content: ''; position: absolute; inset: 0; border-radius: 8px; }
+    .draw-item:hover { border-color: var(--gold); }
+    .draw-item .actions .btn:not(.card-link) { position: relative; z-index: 1; }
     .draw-item .head { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
     .draw-item .title { font-weight: 500; flex: 1; min-width: 8rem; color: var(--gold); }
     .draw-item .meta { font-size: 0.75rem; color: var(--muted); margin-top: 0.2rem; }
@@ -95,11 +99,13 @@
 
   function renderItem(d) {
     const p = d.participant;
-    const actions = [
-      p?.viewUrl && `<a class="btn btn-primary" href="${esc(p.viewUrl)}">${t('my_draws_view')}</a>`,
-      p?.acceptUrl && `<a class="btn btn-primary" href="${esc(p.acceptUrl)}">${t('my_draws_accept')}</a>`,
-      d.owner && `<a class="btn btn-ghost" href="${esc(d.owner.adminUrl)}">${t('my_draws_manage')}</a>`,
-    ].filter(Boolean);
+    // The golden button is what you most likely want: managing while the round is open, your match once drawn.
+    // The whole card leads there too.
+    const manage = d.owner && { href: d.owner.adminUrl, text: t('my_draws_manage') };
+    const mine = p?.viewUrl ? { href: p.viewUrl, text: t('my_draws_view') } : p?.acceptUrl && { href: p.acceptUrl, text: t('my_draws_accept') };
+    const main = (!d.drawnAt && manage) || mine || manage;
+    const actions = [main, ...[mine, manage].filter(a => a && a !== main)]
+      .map((a, i) => `<a class="btn ${i ? 'btn-ghost' : 'btn-primary card-link'}" href="${esc(a.href)}">${a.text}</a>`);
     return `
       <div class="draw-item">
         <div class="head">
