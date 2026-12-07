@@ -124,8 +124,14 @@ test("someone else cannot see a person's result or the organiser's page", async 
   await createRound(organiser, { name: 'Private' });
   const adminUrl = organiser.url();
   const url = await createLink(organiser, '');
-  for (const name of ['Anna', 'Bea', 'Carl']) await join(await person(), url, name);
+  const anna = await person();
+  await join(anna, url, 'Anna');
+  for (const name of ['Bea', 'Carl']) await join(await person(), url, name);
   await draw(organiser);
+
+  // Someone in the round who opens the organiser page goes to the round page instead.
+  await anna.goto(adminUrl);
+  await expect(anna).toHaveURL(adminUrl.replace('/admin', ''));
 
   const stranger = await person();
   await stranger.goto(adminUrl);
