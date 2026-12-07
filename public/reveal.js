@@ -119,7 +119,7 @@
         <p class="reveal-label" style="color:var(--gold)">${esc(round)}</p>
         <p class="reveal-label" style="margin-top:0.75rem">${th('view_giving_to', { name: me })}</p>
         <button class="reveal-santa${afterDraw ? ' after-draw' : ''}" id="revealBtn" aria-expanded="false" aria-controls="revealed">
-          ${afterDraw ? `<div class="reveal-intro" aria-hidden="true"><img src="/santa-draw${(who || santaOf(round)) === 'woman' ? '-woman' : ''}.webp#${Date.now()}" alt=""></div>` : ''}
+          ${afterDraw ? `<div class="reveal-intro" aria-hidden="true"><img alt=""></div>` : ''}
           <canvas class="reveal-stage" width="${W}" height="${H}" aria-hidden="true"></canvas>
           <span class="reveal-tap">${t(touch ? 'view_tap' : 'view_click')}</span>
         </button>
@@ -166,6 +166,10 @@
       const intro = card.querySelector('.reveal-intro');
       const film = intro.querySelector('img');
       const played = new Promise(done => film.onload = () => setTimeout(done, DRAW_MS - ZOOM_EARLY));
+      // Pictures with the same address share one animation, so a second play would go on from where the first stopped.
+      // A copy of its own (from the cache) starts at the button press every time.
+      fetch(`/santa-draw${santa === 'woman' ? '-woman' : ''}.webp`).then(r => r.blob())
+        .then(b => { film.src = URL.createObjectURL(b); }, () => {});
       Promise.all([played, loaded]).then(() => {
         intro.classList.add('zoom');
         setTimeout(() => {
@@ -192,6 +196,7 @@
       open = !open;
       btn.classList.toggle('open', open);
       btn.setAttribute('aria-expanded', open);
+      btn.querySelector('.reveal-tap').textContent = t(open ? (touch ? 'view_tap_hide' : 'view_click_hide') : (touch ? 'view_tap' : 'view_click'));
       // The whole name is on the page only while the card is up.
       // Below Santa it is for screen readers, and for names that don't fit on the card.
       card.querySelector('#revealed').innerHTML = open ? `

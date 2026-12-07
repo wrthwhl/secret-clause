@@ -7,8 +7,8 @@
   <link rel="stylesheet" href="/style.css">
   <style>
     /* Only served while developing (see src/app.js): every Santa animation on one page. */
-    .page { max-width: 1340px; } /* one row of four per Santa */
-    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 1rem; align-items: start; }
+    .page { max-width: 900px; } /* two columns: Mr Clause and Mrs Clause */
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-items: start; }
     .grid .card { margin: 0; text-align: center; }
     .grid h2 { font-size: 1rem; margin-bottom: 0.25rem; }
     .grid p { color: var(--muted); font-size: 0.82rem; margin-bottom: 0.75rem; }
@@ -19,7 +19,7 @@
 <body>
 <div class="page">
   <div class="logo"><h1>Animations</h1></div>
-  <p class="lang" style="color:var(--muted)">Every Santa animation in the app. Each round gets the man or the woman, decided by its name.</p>
+  <p class="lang" style="color:var(--muted)">Every Santa animation in the app. Each round gets Mr Clause or Mrs Clause, decided by its name.</p>
   <div class="grid" id="grid"></div>
 </div>
 
@@ -27,39 +27,46 @@
 <script src="/santa.js"></script>
 <script src="/reveal.js"></script>
 <script>
-  const FILMS = [
+  // One row per film, Mr Clause on the left and Mrs Clause on the right.
+  const SANTAS = [['man', 'Mr Clause'], ['woman', 'Mrs Clause']];
+  const ROWS = [
     ['wink', 'Joined a round', 'After someone accepts an invitation or joins with a link. The invitation shows the still picture.'],
     ['draw', 'Names drawn', 'On the organiser page, right after the draw.'],
+    ['reveal', 'Who you give to', "On a person's page after the draw. Tap to show and hide the name on the card."],
+    ['both', 'Draw and own card', 'On the organiser page right after the draw, if the organiser takes part.'],
   ];
   const grid = document.getElementById('grid');
 
-  for (const santa of ['man', 'woman']) {
-    for (const [name, title, text] of FILMS) {
+  for (const [film, title, text] of ROWS) {
+    for (const [santa, who] of SANTAS) {
       const card = document.createElement('div');
       card.className = 'card';
-      card.innerHTML = `<h2>${title} · ${santa}</h2><p>${text}</p><div class="film">${santaFilm(name, { play: true, santa })}</div>
-        <button class="btn btn-ghost">Play again</button>`;
-      // A new address starts the animation from the beginning; the picture itself comes from the cache.
-      card.querySelector('button').onclick = () => {
-        const img = card.querySelector('img');
-        img.src = `${img.src.split('#')[0]}#${Date.now()}`;
-      };
+      card.innerHTML = `<h2>${title} · ${who}</h2><p>${text}</p><div class="film"></div>`;
+      const box = card.querySelector('.film');
+      let play;
+      if (film === 'reveal') {
+        play = () => renderReveal(box, { round: 'Family 2026', me: 'Anna', receiver: 'Maximilian Muster', members: ['Anna', 'Ben', 'Maximilian Muster'], santa });
+      } else if (film === 'both') {
+        play = () => renderReveal(box, { round: '', me: 'Marco', receiver: 'Maximilian Muster', members: [], santa, afterDraw: true });
+      } else {
+        // A copy of its own (from the cache) starts the animation from the beginning; the same address would go on
+        // from where it stopped.
+        play = () => {
+          box.innerHTML = santaFilm(film, { play: true, santa });
+          const img = box.querySelector('img');
+          fetch(img.src).then(r => r.blob()).then(b => { img.src = URL.createObjectURL(b); });
+        };
+      }
+      if (film !== 'reveal') {
+        const again = document.createElement('button');
+        again.className = 'btn btn-ghost';
+        again.textContent = 'Play again';
+        again.onclick = play;
+        card.append(again);
+      }
       grid.append(card);
+      play();
     }
-    const card = document.createElement('div');
-    card.className = 'card';
-    card.innerHTML = `<h2>Who you give to · ${santa}</h2><p>On a person's page after the draw. Tap to show and hide the name on the card.</p><div></div>`;
-    grid.append(card);
-    renderReveal(card.lastElementChild, { round: 'Family 2026', me: 'Anna', receiver: 'Maximilian Muster', members: ['Anna', 'Ben', 'Maximilian Muster'], santa });
-    // The organiser who takes part: the draw runs on into their own card.
-    const both = document.createElement('div');
-    both.className = 'card';
-    both.innerHTML = `<h2>Draw and own card · ${santa}</h2><p>On the organiser page right after the draw, if the organiser takes part.</p><div></div>
-      <button class="btn btn-ghost">Play again</button>`;
-    const play = () => renderReveal(both.children[2], { round: '', me: 'Marco', receiver: 'Maximilian Muster', members: [], santa, afterDraw: true });
-    both.querySelector('button').onclick = play;
-    grid.append(both);
-    play();
   }
 </script>
 </body>
