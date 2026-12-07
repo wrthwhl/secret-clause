@@ -2,7 +2,7 @@
 // santaFilm('wink', { play: true, round: 'Family 2026' }) gives the HTML: the round decides between the man and the woman.
 // Without "play", or for people who prefer less motion, it shows the still picture.
 (function () {
-  const SIZES = { wink: [352, 400], 'wink-woman': [352, 400], draw: [458, 448], 'draw-woman': [560, 336] };
+  const SIZES = { wink: [352, 400], 'wink-woman': [352, 400], draw: [560, 336], 'draw-woman': [560, 336] };
 
   // Everyone in a round sees the same Santa on every page. Taken from the round's name, so it stays the same on every visit.
   window.santaOf = round => {
