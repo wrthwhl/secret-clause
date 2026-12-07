@@ -239,7 +239,7 @@ dialog.ask::backdrop { background: rgb(0 0 0 / 0.55); }
 @keyframes reveal-name { from { opacity: 0; transform: translateY(0.8rem); } }
 
 .santa-pic { view-transition-name: santa; display: block; width: auto; height: 11rem; margin: 0 auto 1rem; }
-.santa-pic[data-film="draw"] { height: auto; max-height: 14rem; max-width: 100%; } /* wide: the quantum computer stands beside them */
+.santa-pic[data-film="draw"] { height: auto; max-height: 14rem; max-width: 100%; } /* hers is wider than his */
 .page:has(.santa-pic, .reveal-stage) .pine { display: none; } /* one Santa is enough */
 
 /* Pictures to download */
