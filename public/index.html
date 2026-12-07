@@ -54,6 +54,11 @@
       .card, .home-link { grid-column: 2; }
     }
 
+    /* Until the page knows whether you are logged in, the form and the link stay invisible, then fade in already
+       in their final state: logged-in people never see the phone and passphrase fields appear and vanish. */
+    .card, .home-link { transition: opacity 0.2s ease; }
+    .checking-login .card, .checking-login .home-link { opacity: 0; visibility: hidden; }
+
     .form-stack { display: flex; flex-direction: column; gap: 1.1rem; }
 
     .field { display: flex; flex-direction: column; gap: 0.3rem; }
@@ -140,7 +145,7 @@
 
   </style>
 </head>
-<body>
+<body class="checking-login">
 <div class="page">
 
   <div class="hero">
@@ -250,6 +255,8 @@
   const $ = (id) => document.getElementById(id);
   function showMsg(id, kind, text) { $(id).className = `msg msg-${kind}`; $(id).textContent = text; }
 
+  const showForm = () => document.body.classList.remove('checking-login');
+  setTimeout(showForm, 2000); // if the check hangs, show the form as for someone not logged in
   fetch('/api/my-draws').then(r => r.ok ? r.json() : null).then(data => {
     if (!data) return;
     loggedInPhone = data.phone;
@@ -259,7 +266,7 @@
     $('ownerLinked').style.display = '';
     // Organisers who already own a draw were admitted by the passphrase once.
     if (data.draws.some(d => d.owner)) $('passField').style.display = 'none';
-  }).catch(() => {});
+  }).catch(() => {}).finally(showForm);
 
   // Auto-draw only makes sense when there is a fixed guest list to wait for.
   const inviteMode = () => document.querySelector('input[name="inviteMode"]:checked').value;
