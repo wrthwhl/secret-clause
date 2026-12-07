@@ -39,8 +39,9 @@
       .hero::before { width: 620px; height: 620px; }
       .hero-icon { width: auto; height: min(62vh, 560px); max-width: 100%; object-fit: contain; }
       .hero-icon { -webkit-mask-image: none; mask-image: none; } /* head to toe: nothing is cut, so no fade */
-      .hero h1 { font-size: 2.6rem; margin-top: 0; }
-      .hero p { font-size: 1.1rem; }
+      .hero { display: flex; flex-direction: column; align-items: center; }
+      .hero h1 { font-size: 2.6rem; margin: 0 0 1rem; order: -1; } /* the name above them, the tagline below */
+      .hero p { font-size: 1.1rem; margin-top: 0.75rem; }
       .card, .home-link { grid-column: 2; }
     }
 
