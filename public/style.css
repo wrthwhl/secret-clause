@@ -257,6 +257,10 @@ dialog.ask::backdrop { background: rgb(0 0 0 / 0.55); }
 .card-grid a { color: var(--muted); font-size: 0.8rem; text-align: center; }
 .card-grid a:hover { color: var(--fg); }
 .card-grid img { display: block; width: 100%; height: auto; border-radius: 6px; margin-bottom: 0.25rem; }
+/* The pictures page uses the screen: up to three large pictures in a row, one on a phone. */
+.page.wide { max-width: 1100px; }
+.wide .card-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 1.25rem 1rem; }
+.wide .card-grid a { font-size: 0.9rem; }
 
 /* The same footer on every page (i18n.js). */
 /* At the bottom of the screen, or below the content when that is longer. */
