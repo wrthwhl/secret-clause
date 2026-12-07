@@ -245,6 +245,22 @@
       view_giving_to: "Hey {name}, you're giving to…",
       view_tap: 'Tap to reveal',
       view_click: 'Click to reveal',
+      footer_santas: 'Mr and Mrs Clause',
+      footer_pictures: 'Pictures',
+      footer_legal: 'Legal notice',
+      footer_privacy: 'Privacy',
+      santas_intro: 'Every round gets one of them, decided by its name.',
+      santas_wink: 'Welcome',
+      santas_wink_text: 'When you join a round.',
+      santas_draw: 'The draw',
+      santas_draw_text: 'The QUANTA quantum computer draws the names.',
+      santas_reveal: 'Your giftee',
+      santas_reveal_text: 'Tap Santa to see whom you give to.',
+      santas_both: 'Draw and own card',
+      santas_both_text: 'If the organiser takes part, they see it all in one go.',
+      santas_round: 'Family 2026',
+      santas_again: 'Play again',
+      pictures_intro: 'Pictures for your group chat or an event. Tap one to download it.',
       view_tap_hide: 'Tap to hide',
       view_click_hide: 'Click to hide',
       view_keep_secret: 'Keep it secret!',
@@ -508,6 +524,22 @@
       view_giving_to: "Hey {name}, du beschenkst…",
       view_tap: 'Zum Aufdecken tippen',
       view_click: 'Zum Aufdecken klicken',
+      footer_santas: 'Mr und Mrs Clause',
+      footer_pictures: 'Bilder',
+      footer_legal: 'Impressum',
+      footer_privacy: 'Datenschutz',
+      santas_intro: 'Jede Runde bekommt einen der beiden, je nach ihrem Namen.',
+      santas_wink: 'Willkommen',
+      santas_wink_text: 'Wenn du einer Runde beitrittst.',
+      santas_draw: 'Die Auslosung',
+      santas_draw_text: 'Der Quantencomputer QUANTA lost die Namen aus.',
+      santas_reveal: 'Wen du beschenkst',
+      santas_reveal_text: 'Tippe auf den Santa, um zu sehen, wen du beschenkst.',
+      santas_both: 'Auslosung und eigene Karte',
+      santas_both_text: 'Wer organisiert und mitmacht, sieht alles in einem Zug.',
+      santas_round: 'Familie 2026',
+      santas_again: 'Nochmals abspielen',
+      pictures_intro: 'Bilder für euren Gruppenchat oder einen Anlass. Tippe auf ein Bild, um es herunterzuladen.',
       view_tap_hide: 'Zum Verdecken tippen',
       view_click_hide: 'Zum Verdecken klicken',
       view_keep_secret: 'Pst, Geheimnis!',
@@ -624,5 +656,12 @@
       sw.appendChild(b);
     }
     document.body.appendChild(sw);
+
+    // The same footer on every page.
+    const foot = document.createElement('footer');
+    foot.className = 'site-footer';
+    foot.innerHTML = [['/santas', 'footer_santas'], ['/pictures', 'footer_pictures'], ['/impressum', 'footer_legal'], ['/privacy', 'footer_privacy']]
+      .map(([href, key]) => `<a href="${href}">${t(key)}</a>`).join('') + `<span>© ${new Date().getFullYear()} Secret Clause</span>`;
+    (document.querySelector('.page') || document.body).after(foot);
   });
 })();

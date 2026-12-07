@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Bilder · Secret Clause</title>
+  <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="/favicon-16.png" sizes="16x16" type="image/png">
+  <meta name="description" content="Bilder von Secret Clause für euren Gruppenchat oder einen Anlass.">
+  <meta name="theme-color" content="#0B2C1E">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="page">
+  <div class="logo"><a href="/" style="text-decoration:none"><h1>Secret Clause</h1></a></div>
+  <div class="card">
+    <h2 class="page-title" data-i18n="footer_pictures"></h2>
+    <p style="color:var(--muted);font-size:0.9rem" data-i18n="pictures_intro"></p>
+    <div id="cards"></div>
+  </div>
+</div>
+<script src="/i18n.js"></script>
+<script src="/cards.js"></script>
+<script>document.getElementById('cards').innerHTML = cardGrid();</script>
+</body>
+</html>

@@ -1197,6 +1197,8 @@ app.get('/draws',              page('my-draws.html'));
 app.get('/draws/:slug',        roundPage('round.html'));
 app.get('/draws/:slug/admin',  page('admin.html'));
 app.get('/join/:slug',         roundPage('join.html'));
+// Pages linked in the footer. Netlify serves them at these addresses by itself.
+for (const name of ['santas', 'pictures', 'impressum', 'privacy']) app.get(`/${name}`, page(`${name}.html`));
 
 // Older addresses, kept working. Browsers carry the '#k=…' part of /r/ links through the redirect.
 app.get('/r/:slug',            (req, res) => res.redirect(301, `/draws/${encodeURIComponent(req.params.slug)}`));

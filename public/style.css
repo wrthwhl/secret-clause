@@ -257,3 +257,17 @@ dialog.ask::backdrop { background: rgb(0 0 0 / 0.55); }
 .card-grid a { color: var(--muted); font-size: 0.8rem; text-align: center; }
 .card-grid a:hover { color: var(--fg); }
 .card-grid img { display: block; width: 100%; height: auto; border-radius: 6px; margin-bottom: 0.25rem; }
+
+/* The same footer on every page (i18n.js). */
+.site-footer { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem 1.1rem; max-width: 520px; margin: 1.5rem auto 1.25rem; padding: 0 1rem; font-size: 0.75rem; color: var(--muted); }
+.site-footer a { color: var(--muted); text-decoration: none; }
+.site-footer a:hover { color: var(--fg); }
+
+/* Pages written in both languages show only the current one. */
+html[lang="de"] [data-lang="en"], html[lang="en"] [data-lang="de"] { display: none; }
+.legal h2 { font-family: 'Playfair Display', serif; color: var(--gold); margin-bottom: 0.75rem; }
+.legal h3 { font-size: 0.95rem; margin: 1.1rem 0 0.35rem; }
+.legal p, .legal li { font-size: 0.875rem; line-height: 1.55; margin-bottom: 0.5rem; }
+.legal ul { padding-left: 1.2rem; }
+.legal a { color: var(--gold); }
+.page-title { font-family: 'Playfair Display', serif; color: var(--gold); text-align: center; font-size: 1.3rem; margin-bottom: 0.5rem; }

@@ -97,6 +97,7 @@
 <script src="/i18n.js"></script>
 <script src="/santa.js"></script>
 <script src="/reveal.js"></script>
+<script src="/cards.js"></script>
 <script src="/login.js"></script>
 <dialog id="stopOffer" class="ask" aria-labelledby="stopOfferText">
   <form method="dialog">
@@ -612,25 +613,10 @@
       ${renderCards()}`;
   }
 
-  // Pictures to post, in the language of the page.
+  // Pictures to post, in the language of the page (cards.js).
   function renderCards() {
-    const { dir, texts } = CARDS[getLang()] || CARDS.en;
-    return `
-      <details class="cards">
-        <summary>${t('admin_cards')}</summary>
-        <div class="card-grid">
-          ${texts.map((text, i) => `
-            <a href="${dir}/${i + 1}.jpg" download="secret-clause-${i + 1}.jpg">
-              <img src="${dir}/${i + 1}.jpg" alt="${esc(text)}" width="1200" height="630" loading="lazy">
-              <span>${t('admin_cards_download')}</span>
-            </a>`).join('')}
-        </div>
-      </details>`;
+    return `<details class="cards"><summary>${t('admin_cards')}</summary>${cardGrid()}</details>`;
   }
-  const CARDS = {
-    de: { dir: '/og', texts: ['Zettel ziehen war gestern.', 'So geht Wichteln.', 'Ohne Zettel, ohne Hut.', 'Kein Papier. Kein Schummeln. Kein Verplappern.', 'Wichteln ohne Zettelchaos.'] },
-    en: { dir: '/og/en', texts: ['Drawing slips is so last year.', 'Secret Santa, made simple.', 'No slips. No hat.', 'No paper. No peeking. No spoilers.', 'Secret Santa without the paper chaos.'] },
-  };
 
   function linkError(text) {
     const msg = document.getElementById('linkMsg');

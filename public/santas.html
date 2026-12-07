@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Mr & Mrs Clause · Secret Clause</title>
+  <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="/favicon-16.png" sizes="16x16" type="image/png">
+  <meta name="description" content="Mr Clause und Mrs Clause, die Santas von Secret Clause, in allen Animationen.">
+  <meta name="theme-color" content="#0B2C1E">
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    .page { max-width: 900px; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-items: start; }
+    .grid .card { margin: 0; text-align: center; }
+    .grid h2 { font-size: 1rem; margin-bottom: 0.25rem; }
+    .grid p { color: var(--muted); font-size: 0.82rem; margin-bottom: 0.75rem; }
+    .santa-pic { view-transition-name: none; }
+    .intro { text-align: center; color: var(--muted); margin-bottom: 1rem; }
+    @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+<div class="page">
+  <div class="logo"><a href="/" style="text-decoration:none"><h1>Secret Clause</h1></a></div>
+  <h2 class="page-title" data-i18n="footer_santas"></h2>
+  <p class="intro" data-i18n="santas_intro"></p>
+  <div class="grid" id="grid"></div>
+</div>
+<script src="/i18n.js"></script>
+<script src="/santa.js"></script>
+<script src="/reveal.js"></script>
+<script>
+  // Every film, Mr Clause on the left and Mrs Clause on the right.
+  const ROWS = ['wink', 'draw', 'reveal', 'both'];
+  const grid = document.getElementById('grid');
+  for (const film of ROWS) {
+    for (const [santa, who] of [['man', 'Mr Clause'], ['woman', 'Mrs Clause']]) {
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.innerHTML = `<h2>${t('santas_' + film)} · ${who}</h2><p>${t('santas_' + film + '_text')}</p><div class="film"></div>`;
+      const box = card.querySelector('.film');
+      const play = film === 'reveal'
+        ? () => renderReveal(box, { round: t('santas_round'), me: 'Anna', receiver: 'Maximilian Muster', members: ['Anna', 'Ben', 'Maximilian Muster'], santa })
+        : film === 'both'
+          ? () => renderReveal(box, { round: '', me: 'Anna', receiver: 'Maximilian Muster', members: [], santa, afterDraw: true })
+          : () => {
+            box.innerHTML = santaFilm(film, { play: true, santa });
+            // A copy of its own starts the animation from the beginning (santa.js pictures share one otherwise).
+            const img = box.querySelector('img');
+            fetch(img.src).then(r => r.blob()).then(b => { img.src = URL.createObjectURL(b); });
+          };
+      if (film !== 'reveal') {
+        const again = document.createElement('button');
+        again.className = 'btn btn-ghost';
+        again.textContent = t('santas_again');
+        again.onclick = play;
+        card.append(again);
+      }
+      grid.append(card);
+      play();
+    }
+  }
+</script>
+</body>
+</html>
