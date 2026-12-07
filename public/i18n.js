@@ -661,7 +661,8 @@
     const foot = document.createElement('footer');
     foot.className = 'site-footer';
     foot.innerHTML = [['/santas', 'footer_santas'], ['/pictures', 'footer_pictures'], ['/impressum', 'footer_legal'], ['/privacy', 'footer_privacy']]
-      .map(([href, key]) => `<a href="${href}">${t(key)}</a>`).join('') + `<span>© ${new Date().getFullYear()} Secret Clause</span>`;
+      .map(([href, key]) => `<a href="${href}">${t(key)}</a>`).join('<span aria-hidden="true">·</span>')
+      + `<span class="copy">© ${new Date().getFullYear()} Secret Clause</span>`;
     (document.querySelector('.page') || document.body).after(foot);
   });
 })();
