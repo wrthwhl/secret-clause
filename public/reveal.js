@@ -3,13 +3,16 @@
 (function () {
   // The pictures of the movement, side by side in one file: 6 in a row, 48 pictures at the clip's speed.
   const COLUMNS = 6, W = 640, H = 456, FRAMES = 48, FRAME_MS = 2500 / 24, CLOSE_SPEED = 3;
-  const OPEN_FOR = FRAMES * FRAME_MS + 3000; // the movement, then time to read; the first time it then goes down by itself
+  const OPEN_FOR = 3000; // after the movement, time to read; the first time the card then goes down by itself
   // cards: where the card's front is in each picture, once it faces the camera: [centre x, centre y, width, height, angle].
   // Made by graphics/work/build-card-sheet.py. sizes: the biggest and smallest letters for the name.
   // closeSoundAt: where in the sound putting the card down starts.
+  // shh: Mrs Clause then puts a finger to her lips. Only the part around her moves, so those pictures are just that part
+  // (rect: x, y, width, height), played over the last picture. They replace the words "Keep it secret!".
   const FILMS = {
     man: { sizes: [34, 14], closeSoundAt: 3.0, cards: [null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,[250.7,288.6,45.6,98.9,-0.418],[251.0,286.5,74.9,100.4,-0.363],[252.5,285.3,113.1,94.1,-0.3],[260.7,283.8,124.9,94.5,-0.155],[267.4,285.7,129.1,95.2,-0.053],[270.1,287.8,129.1,94.8,0.009],[270.5,287.0,129.0,94.0,0.0],[270.5,288.0,129.0,94.0,0.0],[270.0,289.0,128.0,94.0,0.0],[270.5,291.0,129.0,94.0,0.0],[270.5,293.0,129.0,94.0,0.0],[270.5,295.0,129.0,94.0,0.0],[270.5,295.0,129.0,94.0,0.0],[270.5,295.0,129.0,94.0,-0.0],[270.5,295.0,129.0,94.0,0.0],[270.5,295.0,129.0,94.0,0.0],[270.5,295.0,129.0,94.0,0.0],[270.5,295.0,129.0,94.0,0.0]] },
-    woman: { sizes: [28, 12], closeSoundAt: 3.2, cards: [null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,[287.0,259.0,31.3,79.6,0.463],[280.4,261.0,81.7,76.5,0.13],[280.2,260.4,92.7,77.4,0.053],[279.1,259.7,103.2,77.4,0.023],[279.6,259.5,112.3,77.0,0.015],[280.5,259.5,113.0,77.0,0.0],[280.5,260.0,113.0,76.0,-0.0],[281.0,260.5,112.0,77.0,0.0],[281.0,260.5,112.0,77.0,0.0],[281.0,260.5,112.0,77.0,0.0],[281.0,260.5,112.0,77.0,0.0],[281.0,260.5,112.0,77.0,0.0],[281.0,260.5,112.0,77.0,0.0],[281.0,260.5,112.0,77.0,0.0],[281.0,260.5,112.0,77.0,0.0],[281.0,260.5,112.0,77.0,0.0],[281.0,260.5,112.0,77.0,0.0]] },
+    woman: { sizes: [28, 12], closeSoundAt: 3.2, cards: [null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,[287.0,259.0,31.3,79.6,0.463],[280.4,261.0,81.7,76.5,0.13],[280.2,260.4,92.7,77.4,0.053],[279.1,259.7,103.2,77.4,0.023],[279.6,259.5,112.3,77.0,0.015],[280.5,259.5,113.0,77.0,0.0],[280.5,260.0,113.0,76.0,-0.0],[281.0,260.5,112.0,77.0,0.0],[281.0,260.5,112.0,77.0,0.0],[281.0,260.5,112.0,77.0,0.0],[281.0,260.5,112.0,77.0,0.0],[281.0,260.5,112.0,77.0,0.0],[281.0,260.5,112.0,77.0,0.0],[281.0,260.5,112.0,77.0,0.0],[281.0,260.5,112.0,77.0,0.0],[281.0,260.5,112.0,77.0,0.0],[281.0,260.5,112.0,77.0,0.0]],
+      shh: { rect: [110, 0, 370, 360], frames: 31, cards: [[281.0,260.5,112.0,77.0,0.0],[281.0,260.5,112.0,77.0,0.0],[281.0,260.5,112.0,77.0,0.0],[281.0,260.5,112.0,77.0,0.0],[281.0,260.5,112.0,77.0,0.0],[281.0,260.5,112.0,77.0,0.0],[281.0,260.5,112.0,77.0,0.0],[280.5,260.5,113.0,77.0,0.0],[279.5,260.5,113.0,77.0,0.0],[278.0,259.5,112.0,77.0,0.0],[277.1,259.4,113.1,77.3,-0.02],[276.4,263.0,112.5,77.3,-0.018],[277.0,266.5,112.0,77.0,0.0],[278.0,270.0,112.0,76.0,0.0],[278.0,271.0,112.0,76.0,0.0],[278.0,272.0,112.0,76.0,0.0],[278.5,272.5,113.0,77.0,0.0],[279.0,273.5,112.0,77.0,0.0],[279.0,273.5,112.0,77.0,0.0],[279.0,273.5,112.0,77.0,0.0],[279.0,273.5,112.0,77.0,0.0],[279.0,273.5,112.0,77.0,0.0],[279.0,273.5,112.0,77.0,0.0],[279.0,273.5,112.0,77.0,0.0],[279.0,273.5,112.0,77.0,0.0],[279.0,272.5,112.0,77.0,0.0],[279.0,269.5,112.0,77.0,0.0],[279.0,267.5,112.0,77.0,0.0],[280.0,264.5,112.0,77.0,-0.0],[280.5,263.0,113.0,76.0,-0.0],[280.5,261.0,113.0,76.0,0.0]] } },
   };
   const INK = [0.72, 0.78, 0.85]; // how much darker the name makes the gold: a dark brown
 
@@ -56,7 +59,7 @@
     const area = { w: flat[2] * 0.84, h: flat[3] * 0.78 };
     const fit = fitName(document.createElement('canvas').getContext('2d'), name, film, area);
     if (!fit) return null;
-    return film.cards.map(card => {
+    return [...film.cards, ...(film.shh?.cards || [])].map(card => {
       if (!card) return null;
       const [cx, cy, w, h, angle] = card;
       const r = Math.ceil(Math.hypot(w, h) / 2) + 2;
@@ -75,9 +78,17 @@
     });
   }
 
-  function draw(ctx, sheet, frame, names) {
+  const lastFrame = film => FRAMES + (film.shh?.frames || 0) - 1;
+
+  function draw(ctx, { sheet, shh, film }, frame, names) {
     ctx.clearRect(0, 0, W, H);
-    ctx.drawImage(sheet, (frame % COLUMNS) * W, Math.floor(frame / COLUMNS) * H, W, H, 0, 0, W, H);
+    const pic = Math.min(frame, FRAMES - 1);
+    ctx.drawImage(sheet, (pic % COLUMNS) * W, Math.floor(pic / COLUMNS) * H, W, H, 0, 0, W, H);
+    if (frame >= FRAMES) {
+      const [x, y, w, h] = film.shh.rect, i = frame - FRAMES;
+      ctx.clearRect(x, y, w, h);
+      ctx.drawImage(shh, (i % COLUMNS) * w, Math.floor(i / COLUMNS) * h, w, h, x, y, w, h);
+    }
     const name = names?.[frame];
     if (!name) return;
     const image = ctx.getImageData(name.x, name.y, name.size, name.size);
@@ -128,13 +139,16 @@
     const santa = who || santaOf(round); // the same Santa as on the round's other pages (santa.js)
     const film = FILMS[santa];
     sheet.src = `/santa-reveal-${santa}.webp`;
+    const shh = film.shh && new Image();
+    if (shh) shh.src = `/santa-reveal-${santa}-shh.webp`;
+    const pics = { sheet, shh, film }, last = lastFrame(film);
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const soundFile = still ? null : fetch(`/santa-reveal-${santa}.mp3`).then(r => r.ok ? r.arrayBuffer() : Promise.reject(new Error('no sound')));
     soundFile?.catch(() => {});
-    const loaded = Promise.all([sheet.decode(), document.fonts.load("700 40px 'Playfair Display'").catch(() => {})]);
+    const loaded = Promise.all([sheet.decode(), shh?.decode(), document.fonts.load("700 40px 'Playfair Display'").catch(() => {})]);
     // Shown only when complete, so Santa never appears half drawn.
     let ready = false, names = null, complete = false, open = false;
-    let frame = 0, last = 0, running = false, first = true, timer, sound;
+    let frame = 0, lastTime = 0, running = false, first = true, timer, sound;
     loaded.then(() => {
       ready = true;
       // The name, ready for when the card turns to the camera.
@@ -142,8 +156,8 @@
       complete = !!names;
       // A very long name: the first name goes on the card, and the whole name below Santa.
       names ||= nameOnCards(receiver.trim().split(/\s+/)[0], film);
-      frame = open ? FRAMES - 1 : 0; // open if it was tapped while loading
-      draw(ctx, sheet, frame, names);
+      frame = open ? last : 0; // open if it was tapped while loading
+      draw(ctx, pics, frame, names);
       if (!afterDraw) stage.classList.add('ready');
     }, () => {});
     if (afterDraw) {
@@ -162,11 +176,12 @@
     }
     // Moves from wherever the card is now, so a tap in the middle of the movement turns it around.
     const step = now => {
-      frame += (open ? 1 : -CLOSE_SPEED) * Math.max(0, now - last) / FRAME_MS;
-      frame = Math.max(0, Math.min(FRAMES - 1, frame));
-      last = now;
-      draw(ctx, sheet, Math.floor(frame), names);
-      running = open ? frame < FRAMES - 1 : frame > 0;
+      if (!open) frame = Math.min(frame, FRAMES - 1); // down again without the shh backwards
+      frame += (open ? 1 : -CLOSE_SPEED) * Math.max(0, now - lastTime) / FRAME_MS;
+      frame = Math.max(0, Math.min(last, frame));
+      lastTime = now;
+      draw(ctx, pics, Math.floor(frame), names);
+      running = open ? frame < last : frame > 0;
       if (running) requestAnimationFrame(step);
     };
     // A tap lifts the card. The next one puts it down. The first time it also goes down by itself.
@@ -178,21 +193,21 @@
       // Below Santa it is for screen readers, and for names that don't fit on the card.
       card.querySelector('#revealed').innerHTML = open ? `
         <div class="reveal-name${complete ? ' on-card' : ''}">${esc(receiver)}</div>
-        <p class="reveal-label">${t('view_keep_secret')}</p>` : '';
+        ${film.shh ? '' : `<p class="reveal-label">${t('view_keep_secret')}</p>`}` : '';
       if (!ready) return;
       if (still) {
-        frame = open ? FRAMES - 1 : 0;
-        return draw(ctx, sheet, frame, names);
+        frame = open ? last : 0;
+        return draw(ctx, pics, frame, names);
       }
       sound ||= cardSound(soundFile, film.closeSoundAt);
       Promise.resolve(sound(open)).catch(() => {});
       clearTimeout(timer);
       // Not when the name is below Santa, because long names take longer to read.
-      if (open && first && complete) timer = setTimeout(() => { if (open && btn.isConnected) toggle(); }, OPEN_FOR);
+      if (open && first && complete) timer = setTimeout(() => { if (open && btn.isConnected) toggle(); }, (last + 1) * FRAME_MS + OPEN_FOR);
       first = false;
       if (running) return;
       running = true;
-      last = performance.now();
+      lastTime = performance.now();
       requestAnimationFrame(step);
     };
     btn.onclick = toggle;
