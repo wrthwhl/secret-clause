@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Graphics · Secret Clause</title>
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    /* Only served while developing (see src/app.js): every picture in public/ on one page. */
+    .page { max-width: 1100px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 1rem; align-items: start; }
+    .grid .card { margin: 0; padding: 0.9rem; }
+    .grid h2 { font-size: 0.95rem; margin-bottom: 0.15rem; word-break: break-all; }
+    .grid .meta { color: var(--muted); font-size: 0.75rem; }
+    .grid .used { color: var(--muted); font-size: 0.72rem; margin-top: 0.35rem; }
+    .grid .used b { color: #E8A15C; font-weight: 500; }
+    /* A checkerboard behind the picture, so transparent parts show. */
+    .pic { display: flex; align-items: center; justify-content: center; height: 200px; margin-top: 0.6rem; border-radius: 6px;
+      background: repeating-conic-gradient(#ffffff14 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
+    .pic img { max-width: 100%; max-height: 100%; object-fit: contain; }
+    .pic img.tiny { image-rendering: pixelated; width: 96px; height: 96px; }
+    .intro { text-align: center; color: var(--muted); margin-bottom: 1rem; }
+  </style>
+</head>
+<body>
+<div class="page">
+  <div class="logo"><h1>Graphics</h1></div>
+  <p class="intro">Every picture in public/, its size, and which files use it. Animated pictures play; see also <a href="/dev/animations.html">all animations</a>.</p>
+  <div class="grid" id="grid"></div>
+</div>
+<script src="/i18n.js"></script>
+<script>
+  const kb = n => n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
+  fetch('/dev/graphics.json').then(r => r.json()).then(list => {
+    document.getElementById('grid').innerHTML = list.map(p => `
+      <div class="card">
+        <h2>${esc(p.file)}</h2>
+        <div class="meta"><span class="dims"></span>${kb(p.bytes)}</div>
+        <div class="pic"><img src="/${esc(p.file)}" alt="" loading="lazy"></div>
+        <div class="used">${p.usedIn.length ? 'Used in ' + p.usedIn.map(esc).join(', ') : '<b>No direct mention</b> (the name may be assembled in code, as for santa-${…}.webp and og/${n}.jpg)'}</div>
+      </div>`).join('');
+    // Width and height once each picture has loaded; tiny ones are shown bigger, without smoothing.
+    document.querySelectorAll('.pic img').forEach(img => img.addEventListener('load', () => {
+      img.closest('.card').querySelector('.dims').textContent = `${img.naturalWidth} × ${img.naturalHeight} · `;
+      if (img.naturalWidth <= 64) img.classList.add('tiny');
+    }));
+  });
+</script>
+</body>
+</html>

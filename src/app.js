@@ -190,6 +190,20 @@ app.use(express.static(join(process.cwd(), 'public')));
 // Pages for developing only, such as /dev/animations.html. Never on the live site: Netlify publishes public/ alone.
 if (!process.env.AWS_LAMBDA_FUNCTION_NAME && process.env.NODE_ENV !== 'production') {
   app.use('/dev', express.static(join(process.cwd(), 'dev')));
+  // Every picture the app ships, with its size and the files that use it, for /dev/graphics.html.
+  app.get('/dev/graphics.json', async (req, res) => {
+    const { readdir, stat } = await import('fs/promises');
+    const root = join(process.cwd(), 'public');
+    const all = (await readdir(root, { recursive: true })).filter(f => !f.startsWith('.'));
+    const pictures = all.filter(f => /\.(png|webp|jpe?g|gif|svg|ico)$/i.test(f)).sort();
+    const code = await Promise.all(all.filter(f => /\.(html|js|css|webmanifest)$/.test(f))
+      .map(async f => [f, await readFile(join(root, f), 'utf8')]));
+    res.json(await Promise.all(pictures.map(async f => ({
+      file: f,
+      bytes: (await stat(join(root, f))).size,
+      usedIn: code.filter(([, text]) => text.includes(f.split('/').pop()) || text.includes('/' + f)).map(([name]) => name),
+    }))));
+  });
 }
 
 const minParticipants = (draw) => (draw.is_test ? 2 : 3);
