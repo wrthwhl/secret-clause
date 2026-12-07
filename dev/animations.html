@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="/style.css">
   <style>
     /* Only served while developing (see src/app.js): every Santa animation on one page. */
-    .page { max-width: 1100px; }
+    .page { max-width: 1340px; } /* one row of four per Santa */
     .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 1rem; align-items: start; }
     .grid .card { margin: 0; text-align: center; }
     .grid h2 { font-size: 1rem; margin-bottom: 0.25rem; }
@@ -51,6 +51,15 @@
     card.innerHTML = `<h2>Who you give to · ${santa}</h2><p>On a person's page after the draw. Tap to show and hide the name on the card.</p><div></div>`;
     grid.append(card);
     renderReveal(card.lastElementChild, { round: 'Family 2026', me: 'Anna', receiver: 'Maximilian Muster', members: ['Anna', 'Ben', 'Maximilian Muster'], santa });
+    // The organiser who takes part: the draw runs on into their own card.
+    const both = document.createElement('div');
+    both.className = 'card';
+    both.innerHTML = `<h2>Draw and own card · ${santa}</h2><p>On the organiser page right after the draw, if the organiser takes part.</p><div></div>
+      <button class="btn btn-ghost">Play again</button>`;
+    const play = () => renderReveal(both.children[2], { round: '', me: 'Marco', receiver: 'Maximilian Muster', members: [], santa, afterDraw: true });
+    both.querySelector('button').onclick = play;
+    grid.append(both);
+    play();
   }
 </script>
 </body>

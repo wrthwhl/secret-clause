@@ -118,7 +118,7 @@
         <p class="reveal-label" style="color:var(--gold)">${esc(round)}</p>
         <p class="reveal-label" style="margin-top:0.75rem">${th('view_giving_to', { name: me })}</p>
         <button class="reveal-santa${afterDraw ? ' after-draw' : ''}" id="revealBtn" aria-expanded="false" aria-controls="revealed">
-          ${afterDraw ? `<div class="reveal-intro" aria-hidden="true"><img src="/santa-draw${(who || santaOf(round)) === 'woman' ? '-woman' : ''}.webp" alt=""></div>` : ''}
+          ${afterDraw ? `<div class="reveal-intro" aria-hidden="true"><img src="/santa-draw${(who || santaOf(round)) === 'woman' ? '-woman' : ''}.webp#${Date.now()}" alt=""></div>` : ''}
           <canvas class="reveal-stage" width="${W}" height="${H}" aria-hidden="true"></canvas>
           <span class="reveal-tap">${t(touch ? 'view_tap' : 'view_click')}</span>
         </button>
