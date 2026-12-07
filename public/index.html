@@ -28,6 +28,8 @@
       if (m) m[1].split('.').forEach(function (f) { if (/^\w+$/.test(f)) document.documentElement.classList.add('hint-' + f); });
     })();
   </script>
+  <link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/playfair-display-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/style.css">
   <style>
     .hero {
@@ -42,22 +44,20 @@
     /* Wide screens: large Santa next to the form */
     @media (min-width: 960px) {
       .page { max-width: 1040px; display: grid; grid-template-columns: 1fr 520px; column-gap: 3rem; align-items: start; }
-      /* The name sits centred over both columns. Below it, Mr and Mrs Clause stand beside the form and are never
-         taller than it: the picture takes no height of its own (contain: size) and fills the form's row.
-         The tagline sits level with the link under the form. The hero shares the page's grid (subgrid). */
-      .page { grid-template-rows: auto auto auto; }
-      .hero { grid-column: 1 / -1; grid-row: 1 / 4; display: grid; grid-template-columns: subgrid; grid-template-rows: subgrid; padding: 0;
+      /* The name and the tagline sit centred over both columns. Below them, Mr and Mrs Clause stand beside the form
+         and are never taller than it: the picture takes no height of its own (contain: size) and fills the form's row.
+         The hero shares the page's grid (subgrid). */
+      .page { grid-template-rows: auto auto auto auto; row-gap: 0; }
+      .hero { grid-column: 1 / -1; grid-row: 1 / 5; display: grid; grid-template-columns: subgrid; grid-template-rows: subgrid; padding: 0;
         pointer-events: none; } /* it spans the form's column too, so clicks must pass through to the form and the link */
-      .hero h1 { grid-column: 1 / -1; grid-row: 1; font-size: 2.6rem; margin: 0 0 0.5rem; }
-      .hero picture { grid-column: 1; grid-row: 2; contain: size; display: flex; justify-content: center; align-items: center; }
-      .hero::before { grid-column: 1; grid-row: 2; top: 50%; width: 620px; height: 620px; }
-      /* At most as tall as the form when logged in (its shortest usual state), so the picture keeps its size
-         when the login is read a moment after loading and the phone and passphrase fields disappear. */
+      .hero h1 { grid-column: 1 / -1; grid-row: 1; font-size: 2.6rem; margin: 0; }
+      .hero p { grid-column: 1 / -1; grid-row: 2; font-size: 1.1rem; margin: 0.4rem 0 1.5rem; letter-spacing: 0.02em; }
+      .hero picture { grid-column: 1; grid-row: 3; contain: size; display: flex; justify-content: center; align-items: center; }
+      .hero::before { grid-column: 1; grid-row: 3; top: 50%; width: 620px; height: 620px; }
       .hero-icon { width: auto; height: 100%; max-height: 480px; max-width: 100%; object-fit: contain; }
       .hero-icon { -webkit-mask-image: none; mask-image: none; } /* head to toe: nothing is cut, so no fade */
-      .hero p { grid-column: 1; grid-row: 3; align-self: center; font-size: 1.1rem; margin: 0; }
-      .card { grid-row: 2; }
-      .home-link { grid-row: 3; }
+      .card { grid-row: 3; }
+      .home-link { grid-row: 4; margin-top: 1.25rem; }
       .card, .home-link { grid-column: 2; }
     }
 
