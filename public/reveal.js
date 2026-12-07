@@ -1,14 +1,15 @@
 // Shows who someone gives to. Santa keeps the name hidden until he is tapped, on every visit:
 // Mr or Mrs Clause lifts a card from the quantum computer's stack, and the name is on the card.
 (function () {
-  // The pictures of the movement, side by side in one file: 6 in a row.
-  const COLUMNS = 6, W = 640, H = 456, CLOSE_SPEED = 3;
-  // area: where the name fits on the card. printFrom: the first picture with the name (the card has to stop moving first).
-  // frameMs: the 48 pictures are taken from the clip at even steps, so this keeps them at the clip's speed.
+  // The pictures of the movement, side by side in one file: 6 in a row, 48 pictures at the clip's speed.
+  const COLUMNS = 6, W = 640, H = 456, FRAMES = 48, FRAME_MS = 2500 / 24, CLOSE_SPEED = 3;
+  const OPEN_FOR = FRAMES * FRAME_MS + 3000; // the movement, then time to read; the first time it then goes down by itself
+  // cards: where the card's front is in each picture, once it faces the camera: [centre x, centre y, width, height, angle].
+  // Made by graphics/work/build-card-sheet.py. sizes: the biggest and smallest letters for the name.
   // closeSoundAt: where in the sound putting the card down starts.
   const FILMS = {
-    man: { frames: 48, frameMs: (159 / 47) * 1000 / 24, area: { x: 214, y: 256, w: 116, h: 84 }, sizes: [36, 14], printFrom: 43, closeSoundAt: 1.0 },
-    woman: { frames: 48, frameMs: 2500 / 24, area: { x: 232, y: 228, w: 98, h: 66 }, sizes: [30, 12], printFrom: 42, closeSoundAt: 3.2 },
+    man: { sizes: [34, 14], closeSoundAt: 3.0, cards: [null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,[252.5,285.3,113.1,94.1,-0.3],[260.7,283.8,124.9,94.5,-0.155],[267.4,285.7,129.1,95.2,-0.053],[270.1,287.8,129.1,94.8,0.009],[270.5,287.0,129.0,94.0,0.0],[270.5,288.0,129.0,94.0,0.0],[270.0,289.0,128.0,94.0,0.0],[270.5,291.0,129.0,94.0,0.0],[270.5,293.0,129.0,94.0,0.0],[270.5,295.0,129.0,94.0,0.0],[270.5,295.0,129.0,94.0,0.0],[270.5,295.0,129.0,94.0,-0.0],[270.5,295.0,129.0,94.0,0.0],[270.5,295.0,129.0,94.0,0.0],[270.5,295.0,129.0,94.0,0.0],[270.5,295.0,129.0,94.0,0.0]] },
+    woman: { sizes: [28, 12], closeSoundAt: 3.2, cards: [null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,[280.2,260.4,92.7,77.4,0.053],[279.1,259.7,103.2,77.4,0.023],[279.6,259.5,112.3,77.0,0.015],[280.5,259.5,113.0,77.0,0.0],[280.5,260.0,113.0,76.0,-0.0],[281.0,260.5,112.0,77.0,0.0],[281.0,260.5,112.0,77.0,0.0],[281.0,260.5,112.0,77.0,0.0],[281.0,260.5,112.0,77.0,0.0],[281.0,260.5,112.0,77.0,0.0],[281.0,260.5,112.0,77.0,0.0],[281.0,260.5,112.0,77.0,0.0],[281.0,260.5,112.0,77.0,0.0],[281.0,260.5,112.0,77.0,0.0],[281.0,260.5,112.0,77.0,0.0]] },
   };
   const INK = [0.72, 0.78, 0.85]; // how much darker the name makes the gold: a dark brown
 
@@ -31,7 +32,7 @@
   }
 
   // Splits a name at spaces and hyphens into lines that fit, as large as possible. Null if it would get too small.
-  function fitName(ctx, name, { area, sizes: [biggest, smallest] }) {
+  function fitName(ctx, name, { sizes: [biggest, smallest] }, area) {
     const words = name.match(/[^\s-]+-?/g) || [name];
     for (let size = biggest; size >= smallest; size -= 2) {
       ctx.font = `700 ${size}px 'Playfair Display', Georgia, serif`;
@@ -48,41 +49,49 @@
     return null;
   }
 
-  // How strongly the name covers each point of the card.
-  function nameMask(name, film) {
-    const { area } = film;
-    const canvas = document.createElement('canvas');
-    canvas.width = area.w;
-    canvas.height = area.h;
-    const ctx = canvas.getContext('2d');
-    const fit = fitName(ctx, name, film);
+  // The name on the card, for every picture: it turns, tilts and narrows with the card.
+  // Null if the name doesn't fit on the card.
+  function nameOnCards(name, film) {
+    const flat = film.cards[FRAMES - 1]; // the card held still, facing the camera
+    const area = { w: flat[2] * 0.84, h: flat[3] * 0.78 };
+    const fit = fitName(document.createElement('canvas').getContext('2d'), name, film, area);
     if (!fit) return null;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    const top = (area.h - (fit.lines.length - 1) * fit.size * 1.1) / 2;
-    fit.lines.forEach((line, i) => ctx.fillText(line, area.w / 2, top + i * fit.size * 1.1));
-    return ctx.getImageData(0, 0, area.w, area.h).data;
+    return film.cards.map(card => {
+      if (!card) return null;
+      const [cx, cy, w, h, angle] = card;
+      const r = Math.ceil(Math.hypot(w, h) / 2) + 2;
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 2 * r;
+      const ctx = canvas.getContext('2d');
+      ctx.translate(r, r);
+      ctx.rotate(angle);
+      ctx.scale(w / flat[2], h / flat[3]);
+      ctx.font = `700 ${fit.size}px 'Playfair Display', Georgia, serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const top = -(fit.lines.length - 1) * fit.size * 1.1 / 2;
+      fit.lines.forEach((line, i) => ctx.fillText(line, 0, top + i * fit.size * 1.1));
+      return { x: Math.round(cx) - r, y: Math.round(cy) - r, size: 2 * r, data: ctx.getImageData(0, 0, 2 * r, 2 * r).data };
+    });
   }
 
-  function draw(ctx, sheet, frame, mask, film) {
+  function draw(ctx, sheet, frame, names) {
     ctx.clearRect(0, 0, W, H);
     ctx.drawImage(sheet, (frame % COLUMNS) * W, Math.floor(frame / COLUMNS) * H, W, H, 0, 0, W, H);
-    if (!mask || frame < film.printFrom) return;
-    const { area } = film;
-    // The name fades in over the first pictures after the card stops.
-    const strength = Math.min(1, (frame - film.printFrom + 1) / 4);
-    const image = ctx.getImageData(area.x, area.y, area.w, area.h);
+    const name = names?.[frame];
+    if (!name) return;
+    const image = ctx.getImageData(name.x, name.y, name.size, name.size);
     const px = image.data;
-    const print = i => {
-      const a = mask[i + 3] / 255 * strength;
+    // Every gold point of the card, so the fingers stay on top.
+    const onCard = i => px[i] > 150 && px[i + 1] > 110 && px[i + 2] < 150 && px[i] - px[i + 2] > 50;
+    for (let i = 0; i < px.length; i += 4) {
+      const a = name.data[i + 3] / 255;
+      if (!a || !onCard(i)) continue;
       px[i] *= 1 - a * INK[0];
       px[i + 1] *= 1 - a * INK[1];
       px[i + 2] *= 1 - a * INK[2];
-    };
-    // Every gold point of the card, so the fingers stay on top.
-    const onCard = i => px[i] > 150 && px[i + 1] > 110 && px[i + 2] < 150 && px[i] - px[i + 2] > 50;
-    for (let i = 0; i < px.length; i += 4) if (onCard(i)) print(i);
-    ctx.putImageData(image, area.x, area.y);
+    }
+    ctx.putImageData(image, name.x, name.y);
   }
 
   window.renderReveal = function (card, { round, me, receiver, members, santa: who }) {
@@ -113,25 +122,23 @@
     const sheet = new Image();
     const santa = who || santaOf(round); // the same Santa as on the round's other pages (santa.js)
     const film = FILMS[santa];
-    const FRAMES = film.frames, FRAME_MS = film.frameMs;
-    const OPEN_FOR = FRAMES * FRAME_MS + 3000; // the movement, then time to read; the first time it then closes by itself
     sheet.src = `/santa-reveal-${santa}.webp`;
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const soundFile = still ? null : fetch(`/santa-reveal-${santa}.mp3`).then(r => r.ok ? r.arrayBuffer() : Promise.reject(new Error('no sound')));
     soundFile?.catch(() => {});
     const loaded = Promise.all([sheet.decode(), document.fonts.load("700 40px 'Playfair Display'").catch(() => {})]);
     // Shown only when complete, so Santa never appears half drawn.
-    let ready = false, mask = null, complete = false, open = false;
+    let ready = false, names = null, complete = false, open = false;
     let frame = 0, last = 0, running = false, first = true, timer, sound;
     loaded.then(() => {
       ready = true;
-      // The name, ready for when the card stops.
-      mask = nameMask(receiver, film);
-      complete = !!mask;
+      // The name, ready for when the card turns to the camera.
+      names = nameOnCards(receiver, film);
+      complete = !!names;
       // A very long name: the first name goes on the card, and the whole name below Santa.
-      mask ||= nameMask(receiver.trim().split(/\s+/)[0], film);
+      names ||= nameOnCards(receiver.trim().split(/\s+/)[0], film);
       frame = open ? FRAMES - 1 : 0; // open if it was tapped while loading
-      draw(ctx, sheet, frame, mask, film);
+      draw(ctx, sheet, frame, names);
       stage.classList.add('ready');
     }, () => {});
     // Moves from wherever the card is now, so a tap in the middle of the movement turns it around.
@@ -139,7 +146,7 @@
       frame += (open ? 1 : -CLOSE_SPEED) * Math.max(0, now - last) / FRAME_MS;
       frame = Math.max(0, Math.min(FRAMES - 1, frame));
       last = now;
-      draw(ctx, sheet, Math.floor(frame), mask, film);
+      draw(ctx, sheet, Math.floor(frame), names);
       running = open ? frame < FRAMES - 1 : frame > 0;
       if (running) requestAnimationFrame(step);
     };
@@ -156,7 +163,7 @@
       if (!ready) return;
       if (still) {
         frame = open ? FRAMES - 1 : 0;
-        return draw(ctx, sheet, frame, mask, film);
+        return draw(ctx, sheet, frame, names);
       }
       sound ||= cardSound(soundFile, film.closeSoundAt);
       Promise.resolve(sound(open)).catch(() => {});
