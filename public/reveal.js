@@ -1,18 +1,20 @@
 // Shows who someone gives to. Santa keeps the name hidden until he is tapped, on every visit:
-// Mr Clause opens his coat and the name is on his shirt, Mrs Clause lifts a card from the quantum computer's stack and the name is on the card.
+// Mr or Mrs Clause lifts a card from the quantum computer's stack, and the name is on the card.
 (function () {
   // The pictures of the movement, side by side in one file: 6 in a row.
   const COLUMNS = 6, W = 640, H = 456, CLOSE_SPEED = 3;
-  // area: where the name fits. printFrom: the first picture with the name (the card has to stop moving first).
-  // ink: how much darker the name makes the shirt or card. closeSoundAt: where in the sound closing starts.
+  // area: where the name fits on the card. printFrom: the first picture with the name (the card has to stop moving first).
+  // frameMs: the 48 pictures are taken from the clip at even steps, so this keeps them at the clip's speed.
+  // closeSoundAt: where in the sound putting the card down starts.
   const FILMS = {
-    man: { frames: 36, frameMs: 1000 / 24, area: { x: 225, y: 222, w: 190, h: 104 }, sizes: [54, 24], printFrom: 0, ink: [0.9, 0.68, 0.76], closeSoundAt: 0.3 },
-    woman: { frames: 48, frameMs: 2500 / 24, area: { x: 232, y: 228, w: 98, h: 66 }, sizes: [30, 12], printFrom: 42, ink: [0.72, 0.78, 0.85], closeSoundAt: 3.2 },
+    man: { frames: 48, frameMs: (159 / 47) * 1000 / 24, area: { x: 214, y: 256, w: 116, h: 84 }, sizes: [36, 14], printFrom: 43, closeSoundAt: 1.0 },
+    woman: { frames: 48, frameMs: 2500 / 24, area: { x: 232, y: 228, w: 98, h: 66 }, sizes: [30, 12], printFrom: 42, closeSoundAt: 3.2 },
   };
+  const INK = [0.72, 0.78, 0.85]; // how much darker the name makes the gold: a dark brown
 
-  // The sound of the coat. Web Audio, because it stays quiet when an iPhone is set to silent.
-  // Set up during a tap, so the browser also lets it play later, when the coat closes by itself.
-  function coatSound(file, closeAt) {
+  // The sound of the card. Web Audio, because it stays quiet when an iPhone is set to silent.
+  // Set up during a tap, so the browser also lets it play later, when the card goes down by itself.
+  function cardSound(file, closeAt) {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return () => {};
     const audio = new AudioCtx();
@@ -46,7 +48,7 @@
     return null;
   }
 
-  // How strongly the name covers each point of the shirt or card.
+  // How strongly the name covers each point of the card.
   function nameMask(name, film) {
     const { area } = film;
     const canvas = document.createElement('canvas');
@@ -66,31 +68,20 @@
     ctx.clearRect(0, 0, W, H);
     ctx.drawImage(sheet, (frame % COLUMNS) * W, Math.floor(frame / COLUMNS) * H, W, H, 0, 0, W, H);
     if (!mask || frame < film.printFrom) return;
-    const { area, ink } = film;
-    // On the card the name fades in over the first pictures after it stops.
-    const strength = film.printFrom ? Math.min(1, (frame - film.printFrom + 1) / 4) : 1;
+    const { area } = film;
+    // The name fades in over the first pictures after the card stops.
+    const strength = Math.min(1, (frame - film.printFrom + 1) / 4);
     const image = ctx.getImageData(area.x, area.y, area.w, area.h);
     const px = image.data;
     const print = i => {
       const a = mask[i + 3] / 255 * strength;
-      px[i] *= 1 - a * ink[0];
-      px[i + 1] *= 1 - a * ink[1];
-      px[i + 2] *= 1 - a * ink[2];
+      px[i] *= 1 - a * INK[0];
+      px[i + 1] *= 1 - a * INK[1];
+      px[i + 2] *= 1 - a * INK[2];
     };
-    if (film === FILMS.woman) {
-      // Every gold point of the card, so her fingers stay on top.
-      const onCard = i => px[i] > 150 && px[i + 1] > 110 && px[i + 2] < 150 && px[i] - px[i + 2] > 50;
-      for (let i = 0; i < px.length; i += 4) if (onCard(i)) print(i);
-    } else {
-      // From the middle of each row outwards, up to the coat or the dark outline of a hand.
-      const onShirt = i => px[i + 1] > 105 && px[i] - px[i + 1] < 60 && px[i] - px[i + 2] > 8;
-      const middle = Math.round(W / 2) - area.x;
-      for (let y = 0; y < area.h; y++) {
-        const at = x => (y * area.w + x) * 4;
-        for (let x = middle; x < area.w && onShirt(at(x)); x++) print(at(x));
-        for (let x = middle - 1; x >= 0 && onShirt(at(x)); x--) print(at(x));
-      }
-    }
+    // Every gold point of the card, so the fingers stay on top.
+    const onCard = i => px[i] > 150 && px[i + 1] > 110 && px[i + 2] < 150 && px[i] - px[i + 2] > 50;
+    for (let i = 0; i < px.length; i += 4) if (onCard(i)) print(i);
     ctx.putImageData(image, area.x, area.y);
   }
 
@@ -134,16 +125,16 @@
     let frame = 0, last = 0, running = false, first = true, timer, sound;
     loaded.then(() => {
       ready = true;
-      // Part of the name already shows where the coat is open.
+      // The name, ready for when the card stops.
       mask = nameMask(receiver, film);
       complete = !!mask;
-      // A very long name: the first name goes on the shirt, and the whole name below Santa.
+      // A very long name: the first name goes on the card, and the whole name below Santa.
       mask ||= nameMask(receiver.trim().split(/\s+/)[0], film);
       frame = open ? FRAMES - 1 : 0; // open if it was tapped while loading
       draw(ctx, sheet, frame, mask, film);
       stage.classList.add('ready');
     }, () => {});
-    // Moves from wherever the coat is now, so a tap in the middle of the movement turns it around.
+    // Moves from wherever the card is now, so a tap in the middle of the movement turns it around.
     const step = now => {
       frame += (open ? 1 : -CLOSE_SPEED) * Math.max(0, now - last) / FRAME_MS;
       frame = Math.max(0, Math.min(FRAMES - 1, frame));
@@ -152,22 +143,22 @@
       running = open ? frame < FRAMES - 1 : frame > 0;
       if (running) requestAnimationFrame(step);
     };
-    // A tap opens the coat. The next one closes it. The first time it also closes by itself.
+    // A tap lifts the card. The next one puts it down. The first time it also goes down by itself.
     const toggle = () => {
       open = !open;
       btn.classList.toggle('open', open);
       btn.setAttribute('aria-expanded', open);
-      // The whole name is on the page only while the coat is open.
-      // Below Santa it is for screen readers, and for names that don't fit on the shirt.
+      // The whole name is on the page only while the card is up.
+      // Below Santa it is for screen readers, and for names that don't fit on the card.
       card.querySelector('#revealed').innerHTML = open ? `
-        <div class="reveal-name${complete ? ' on-shirt' : ''}">${esc(receiver)}</div>
+        <div class="reveal-name${complete ? ' on-card' : ''}">${esc(receiver)}</div>
         <p class="reveal-label">${t('view_keep_secret')}</p>` : '';
       if (!ready) return;
       if (still) {
         frame = open ? FRAMES - 1 : 0;
         return draw(ctx, sheet, frame, mask, film);
       }
-      sound ||= coatSound(soundFile, film.closeSoundAt);
+      sound ||= cardSound(soundFile, film.closeSoundAt);
       Promise.resolve(sound(open)).catch(() => {});
       clearTimeout(timer);
       // Not when the name is below Santa, because long names take longer to read.

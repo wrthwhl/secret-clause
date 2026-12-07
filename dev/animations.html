@@ -48,7 +48,7 @@
     }
     const card = document.createElement('div');
     card.className = 'card';
-    card.innerHTML = `<h2>Who you give to · ${santa}</h2><p>On a person's page after the draw. Tap to show and hide the name: on his shirt, or on her card.</p><div></div>`;
+    card.innerHTML = `<h2>Who you give to · ${santa}</h2><p>On a person's page after the draw. Tap to show and hide the name on the card.</p><div></div>`;
     grid.append(card);
     renderReveal(card.lastElementChild, { round: 'Family 2026', me: 'Anna', receiver: 'Maximilian Muster', members: ['Anna', 'Ben', 'Maximilian Muster'], santa });
   }
