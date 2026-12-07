@@ -109,11 +109,15 @@ async function getSession(req) {
   const sessionToken = req.cookies?.[OWNER_COOKIE_NAME];
   if (!sessionToken) return null;
   const { rows } = await db.execute({
-    sql: "SELECT phone, participant_id FROM owner_sessions WHERE token = ? AND created_at > datetime('now', '-28 days')",
+    sql: "SELECT phone, participant_id, created_at FROM owner_sessions WHERE token = ? AND created_at > datetime('now', '-28 days')",
     args: [sessionToken],
   });
   if (!rows.length) return null;
-  return { phone: rows[0].phone, participantId: rows[0].participant_id == null ? null : Number(rows[0].participant_id) };
+  return {
+    phone: rows[0].phone,
+    participantId: rows[0].participant_id == null ? null : Number(rows[0].participant_id),
+    endsAt: Date.parse(`${rows[0].created_at.replace(' ', 'T')}Z`) + COOKIE_MAX_AGE, // created_at is UTC
+  };
 }
 
 // Phone of a full login only; link logins never count as organiser or list access.
@@ -125,9 +129,11 @@ async function getSessionPhone(req) {
 // A readable hint for the start page: whether this browser is logged in, owns a round, or is an app admin,
 // so the page shows the right form from the first moment instead of changing a moment later.
 // It grants nothing: every request is still checked against the login cookie (sc_owner), which pages can't read.
+// It ends when the login ends, so it doesn't outlive it. If it is ever wrong, the page corrects itself and the
+// server clears it (GET /api/my-draws).
 const HINT_COOKIE_NAME = 'sc_hint';
-const setHint = (res, flags) => res.cookie(HINT_COOKIE_NAME, flags.filter(Boolean).join('.'), {
-  maxAge: COOKIE_MAX_AGE, sameSite: 'lax', secure: process.env.NODE_ENV === 'production',
+const setHint = (res, flags, endsAt = Date.now() + COOKIE_MAX_AGE) => res.cookie(HINT_COOKIE_NAME, flags.filter(Boolean).join('.'), {
+  maxAge: Math.max(0, endsAt - Date.now()), sameSite: 'lax', secure: process.env.NODE_ENV === 'production',
 });
 
 async function startSession(res, phone, participantId = null) {
@@ -1102,7 +1108,8 @@ app.post('/api/owner/logout', async (req, res) => {
 });
 
 app.get('/api/my-draws', async (req, res) => {
-  const phone = await getSessionPhone(req);
+  const session = await getSession(req);
+  const phone = session?.participantId === null ? session.phone : null;
   if (!phone) {
     if (req.cookies?.[HINT_COOKIE_NAME]) res.clearCookie(HINT_COOKIE_NAME);
     return res.status(401).json({ error: 'Not logged in.' });
@@ -1156,7 +1163,7 @@ app.get('/api/my-draws', async (req, res) => {
   }
 
   const draws = [...byId.values()].sort((a, b) => (b.createdAt > a.createdAt ? 1 : b.createdAt < a.createdAt ? -1 : 0));
-  setHint(res, ['in', owned.length && 'owner', isAppAdmin(phone) && 'admin']);
+  setHint(res, ['in', owned.length && 'owner', isAppAdmin(phone) && 'admin'], session.endsAt);
   res.json({ phone, draws, isAppAdmin: isAppAdmin(phone) });
 });
 

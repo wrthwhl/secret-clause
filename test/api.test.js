@@ -1018,6 +1018,12 @@ describe('Owner: passphrase and alerts', () => {
     const cookie = verified.headers['set-cookie'].find(c => c.startsWith('sc_owner=')).split(';')[0];
     await request(app).post('/api/draws').set('Cookie', cookie).send({ name: 'A', ownerName: 'M' });
     expect(hint(await request(app).get('/api/my-draws').set('Cookie', cookie))).toMatch(/^sc_hint=in\.owner;/);
+    // It ends with the login, also when renewed later.
+    await db.execute({ sql: "UPDATE owner_sessions SET created_at = datetime('now', '-27 days')", args: [] });
+    const later = hint(await request(app).get('/api/my-draws').set('Cookie', cookie));
+    const maxAge = Number(later.match(/Max-Age=(\d+)/)[1]);
+    expect(maxAge).toBeGreaterThan(23 * 3600);
+    expect(maxAge).toBeLessThanOrEqual(24 * 3600);
     // The hint alone gets you nothing.
     expect((await request(app).get('/api/my-draws').set('Cookie', 'sc_hint=in.owner.admin')).status).toBe(401);
     expect(hint(await request(app).get('/api/my-draws').set('Cookie', 'sc_hint=in.owner'))).toMatch(/^sc_hint=;/);
