@@ -20,6 +20,7 @@ const checks = [
   ...['reveal-man', 'reveal-woman', 'reveal-man-shh', 'reveal-woman-shh', 'wink', 'wink-still', 'wink-woman', 'wink-woman-still',
     'draw', 'draw-still', 'draw-woman', 'draw-woman-still', 'start'].map(n => [`Santa: ${n}`, `/santa-${n}.webp`, 200]),
   ['logo', '/santa.png', 200],
+  ...['inter', 'playfair-display'].map(n => [`font: ${n}`, `/fonts/${n}-latin-wght-normal.woff2`, 200]),
   ...[['Mr and Mrs Clause', 'santas'], ['pictures', 'pictures'], ['legal notice', 'impressum'], ['privacy', 'privacy']]
     .map(([what, page]) => [`page: ${what}`, `/${page}`, 200, /Secret Clause/]),
   ...['man', 'woman'].map(n => [`Santa's sound: ${n}`, `/santa-reveal-${n}.mp3`, 200]),
