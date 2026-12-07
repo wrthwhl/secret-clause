@@ -17,21 +17,30 @@
     <div data-lang="de">
       <h2>Impressum</h2>
       <p>Verantwortlich für diese Website:</p>
-      <p>[Vorname Name]<br>[Strasse Nr.]<br>[PLZ Ort]<br>[Land]</p>
-      <p>E-Mail: [E-Mail-Adresse]</p>
+      <p>Marco Kunz</p>
+      <p>E-Mail: <a class="mail" data-m="ZHVvbGMubGh3aHRyd0BhdG5hcy10ZXJjZXM="></a></p>
       <p>Secret Clause ist ein privates, nicht kommerzielles Projekt. Der Quellcode ist öffentlich und steht unter der MIT-Lizenz.</p>
       <p>Für die Inhalte verlinkter fremder Websites sind ausschliesslich deren Betreiber verantwortlich.</p>
     </div>
     <div data-lang="en">
       <h2>Legal notice</h2>
       <p>Responsible for this website:</p>
-      <p>[First name Last name]<br>[Street and number]<br>[Postcode Town]<br>[Country]</p>
-      <p>Email: [email address]</p>
+      <p>Marco Kunz</p>
+      <p>Email: <a class="mail" data-m="ZHVvbGMubGh3aHRyd0BhdG5hcy10ZXJjZXM="></a></p>
       <p>Secret Clause is a private, non-commercial project. Its source code is public under the MIT licence.</p>
       <p>Linked websites of others are the sole responsibility of their operators.</p>
     </div>
   </div>
 </div>
 <script src="/i18n.js"></script>
+<script>
+  // The address is not in the page as text, so simple bots that collect addresses don't find it:
+  // it is stored reversed and encoded, and put together here.
+  document.querySelectorAll('a.mail').forEach(a => {
+    const address = atob(a.dataset.m).split('').reverse().join('');
+    a.href = `mailto:${address}`;
+    a.textContent = address;
+  });
+</script>
 </body>
 </html>
