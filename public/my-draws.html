@@ -30,6 +30,8 @@
     .draw-item { padding: 0.75rem 0.85rem; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 0.5rem; position: relative; transition: border-color 0.15s; }
     /* The golden button's link covers the whole card; the other buttons stay on top of it. */
     .draw-item .card-link::after { content: ''; position: absolute; inset: 0; border-radius: 8px; }
+    /* No press shrink on that button: it would shrink the card-wide link with it, and a click released outside the button got lost. */
+    .draw-item .card-link:active { transform: none; }
     .draw-item:hover { border-color: var(--gold); }
     .draw-item .actions .btn:not(.card-link) { position: relative; z-index: 1; }
     .draw-item .head { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
