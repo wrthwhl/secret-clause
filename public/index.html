@@ -39,11 +39,14 @@
          taller than it: the picture takes no height of its own (contain: size) and fills the form's row.
          The tagline sits level with the link under the form. The hero shares the page's grid (subgrid). */
       .page { grid-template-rows: auto auto auto; }
-      .hero { grid-column: 1 / -1; grid-row: 1 / 4; display: grid; grid-template-columns: subgrid; grid-template-rows: subgrid; padding: 0; }
+      .hero { grid-column: 1 / -1; grid-row: 1 / 4; display: grid; grid-template-columns: subgrid; grid-template-rows: subgrid; padding: 0;
+        pointer-events: none; } /* it spans the form's column too, so clicks must pass through to the form and the link */
       .hero h1 { grid-column: 1 / -1; grid-row: 1; font-size: 2.6rem; margin: 0 0 0.5rem; }
-      .hero picture { grid-column: 1; grid-row: 2; contain: size; display: flex; justify-content: center; }
+      .hero picture { grid-column: 1; grid-row: 2; contain: size; display: flex; justify-content: center; align-items: center; }
       .hero::before { grid-column: 1; grid-row: 2; top: 50%; width: 620px; height: 620px; }
-      .hero-icon { width: auto; height: 100%; max-height: 560px; max-width: 100%; object-fit: contain; }
+      /* At most as tall as the form when logged in (its shortest usual state), so the picture keeps its size
+         when the login is read a moment after loading and the phone and passphrase fields disappear. */
+      .hero-icon { width: auto; height: 100%; max-height: 480px; max-width: 100%; object-fit: contain; }
       .hero-icon { -webkit-mask-image: none; mask-image: none; } /* head to toe: nothing is cut, so no fade */
       .hero p { grid-column: 1; grid-row: 3; align-self: center; font-size: 1.1rem; margin: 0; }
       .card { grid-row: 2; }
