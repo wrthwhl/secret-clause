@@ -246,7 +246,9 @@
       view_giving_to: "Hey {name}, you're giving to…",
       view_tap: 'Tap to reveal',
       view_click: 'Click to reveal',
-      footer_santas: 'Mr and Mrs Clause',
+      footer_santas: 'Mr & Mrs Clause',
+      santas_name_title: 'Why “Clause” and not “Claus”?',
+      santas_name_text: 'Because it fits: a secret clause is the hidden part of an agreement, and in Secret Santa only you know who you give to.',
       footer_pictures: 'Pictures',
       footer_legal: 'Legal notice',
       footer_privacy: 'Privacy',
@@ -526,7 +528,9 @@
       view_giving_to: "Hey {name}, du beschenkst…",
       view_tap: 'Zum Aufdecken tippen',
       view_click: 'Zum Aufdecken klicken',
-      footer_santas: 'Mr und Mrs Clause',
+      footer_santas: 'Mr & Mrs Clause',
+      santas_name_title: 'Warum „Clause“ und nicht „Claus“?',
+      santas_name_text: 'Weil es passt: Eine „secret clause“ ist eine geheime Klausel, der verborgene Teil einer Abmachung. Und beim Wichteln weisst nur du, wen du beschenkst.',
       footer_pictures: 'Bilder',
       footer_legal: 'Impressum',
       footer_privacy: 'Datenschutz',
@@ -663,7 +667,7 @@
     const foot = document.createElement('footer');
     foot.className = 'site-footer';
     foot.innerHTML = [['/santas', 'footer_santas'], ['/pictures', 'footer_pictures'], ['/impressum', 'footer_legal'], ['/privacy', 'footer_privacy']]
-      .map(([href, key]) => `<a href="${href}">${t(key)}</a>`).join('<span aria-hidden="true">·</span>')
+      .map(([href, key]) => `<a href="${href}">${esc(t(key))}</a>`).join('<span aria-hidden="true">·</span>')
       + `<span class="copy">© ${new Date().getFullYear()} Secret Clause</span>`;
     (document.querySelector('.page') || document.body).after(foot);
   });

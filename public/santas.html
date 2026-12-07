@@ -18,6 +18,9 @@
     .grid h2 { font-size: 1rem; margin-bottom: 0.25rem; }
     .grid p { color: var(--muted); font-size: 0.82rem; margin-bottom: 0.75rem; }
     .santa-pic { view-transition-name: none; }
+    .name-note { max-width: 520px; margin: 1.5rem auto 0; text-align: center; }
+    .name-note h2 { font-family: 'Playfair Display', Georgia, serif; font-size: 1.05rem; color: var(--gold); margin-bottom: 0.4rem; }
+    .name-note p { color: var(--muted); font-size: 0.9rem; }
     .intro { text-align: center; color: var(--muted); margin-bottom: 1rem; }
     @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }
   </style>
@@ -28,6 +31,10 @@
   <h2 class="page-title" data-i18n="footer_santas"></h2>
   <p class="intro" data-i18n="santas_intro"></p>
   <div class="grid" id="grid"></div>
+  <div class="card name-note">
+    <h2 data-i18n="santas_name_title"></h2>
+    <p data-i18n="santas_name_text"></p>
+  </div>
 </div>
 <script src="/i18n.js"></script>
 <script src="/santa.js"></script>
