@@ -20,6 +20,7 @@ afterEach(async () => {
   await db.batch([
     { sql: 'DELETE FROM sms_log', args: [] },
     { sql: 'DELETE FROM sms_slots', args: [] },
+    { sql: 'DELETE FROM passphrase_tries', args: [] },
     { sql: 'DELETE FROM sms_blocks', args: [] },
     { sql: 'DELETE FROM join_issues', args: [] },
     { sql: 'DELETE FROM join_links', args: [] },
@@ -971,6 +972,54 @@ describe('Owner: passphrase and alerts', () => {
     } finally {
       delete process.env.CREATION_SECRET;
     }
+  });
+
+  it('wrong passphrases are limited: after 10 in an hour even the right one waits', async () => {
+    process.env.CREATION_SECRET = 'hunter2';
+    try {
+      for (let i = 0; i < 10; i++) {
+        const r = await request(app).post('/api/owner/otp/request').send({ phone: OWNER, creationSecret: `guess${i}`, forCreate: true });
+        expect(r.status).toBe(403);
+      }
+      const locked = await request(app).post('/api/owner/otp/request').send({ phone: OWNER, creationSecret: 'hunter2', forCreate: true });
+      expect(locked.status).toBe(429);
+      expect(locked.body.code).toBe('passphrase_tries');
+      // The login form stays silent, as before, and sends nothing.
+      const login = await request(app).post('/api/owner/otp/request').send({ phone: OWNER, creationSecret: 'hunter2' });
+      expect(login.status).toBe(200);
+      expect(sendSms).not.toHaveBeenCalled();
+      // An hour later it works again.
+      await db.execute("UPDATE passphrase_tries SET created_at = datetime('now', '-61 minutes')");
+      expect((await request(app).post('/api/owner/otp/request').send({ phone: OWNER, creationSecret: 'hunter2', forCreate: true })).status).toBe(200);
+    } finally {
+      delete process.env.CREATION_SECRET;
+    }
+  });
+
+  it('an empty passphrase is not counted as a try', async () => {
+    process.env.CREATION_SECRET = 'hunter2';
+    try {
+      for (let i = 0; i < 12; i++) await request(app).post('/api/owner/otp/request').send({ phone: OWNER });
+      const { rows: [n] } = await db.execute('SELECT COUNT(*) AS n FROM passphrase_tries');
+      expect(Number(n.n)).toBe(0);
+    } finally {
+      delete process.env.CREATION_SECRET;
+    }
+  });
+
+  it('names are cut to the form lengths and kept on one line', async () => {
+    const cookie = await login();
+    const long = 'A'.repeat(500);
+    const c = await request(app).post('/api/draws').set('Cookie', cookie)
+      .send({ name: `Family\n\n${long}`, ownerName: `🎄${long}`, inviteMode: 'strict' });
+    expect(c.status).toBe(200);
+    const { rows: [d] } = await db.execute('SELECT name, owner_name FROM draws ORDER BY id DESC LIMIT 1');
+    expect(d.name).toBe(`Family ${'A'.repeat(53)}`);
+    expect([...d.owner_name]).toHaveLength(40);
+    expect(d.owner_name.startsWith('🎄A')).toBe(true);
+    await addViaAdmin(c.body.adminToken, long, '+41791000001');
+    const { rows: [p] } = await db.execute('SELECT name FROM participants ORDER BY id DESC LIMIT 1');
+    expect(p.name).toHaveLength(40);
   });
 
   it('verified organiser who owns a draw can create another without the passphrase', async () => {

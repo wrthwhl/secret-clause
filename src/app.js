@@ -304,15 +304,45 @@ async function maybeAutoDraw(drawId) {
 
 // ── Draws ──────────────────────────────────────────────────────────────────
 
+// The passphrase decides who may make a round. Wrong tries are limited (10 an hour per address, 50 a day
+// for the whole app), so it can't be found by trying many, and it is compared in constant time.
+// Returns 'ok' (or no passphrase is set), 'wrong' or 'locked'. An empty passphrase is not counted as a try.
+const PASSPHRASE_TRIES_PER_HOUR = 10, PASSPHRASE_TRIES_PER_DAY = 50;
+export async function passphraseCheck(req, given) {
+  const secret = process.env.CREATION_SECRET;
+  if (!secret) return 'ok';
+  const ip = clientIp(req);
+  await db.execute("DELETE FROM passphrase_tries WHERE created_at < datetime('now', '-1 day')");
+  const { rows: [n] } = await db.execute({
+    sql: `SELECT COALESCE(SUM(ip = ? AND created_at > datetime('now', '-1 hour')), 0) AS mine, COUNT(*) AS everyone
+          FROM passphrase_tries`,
+    args: [ip],
+  });
+  if (Number(n.mine) >= PASSPHRASE_TRIES_PER_HOUR || Number(n.everyone) >= PASSPHRASE_TRIES_PER_DAY) return 'locked';
+  const hash = (v) => createHash('sha256').update(String(v)).digest();
+  if (typeof given === 'string' && given && timingSafeEqual(hash(given), hash(secret))) return 'ok';
+  if (given) await db.execute({ sql: 'INSERT INTO passphrase_tries (ip) VALUES (?)', args: [ip] });
+  return 'wrong';
+}
+const passphraseRefused = (res, pass) => pass === 'locked'
+  ? res.status(429).json({ error: 'Too many wrong passphrases. Please try again in an hour.', code: 'passphrase_tries' })
+  : res.status(403).json({ error: 'Invalid passphrase.' });
+
+// Names go into SMS, so the server keeps them as short as the forms do (round 60, people 40) and on one line:
+// a long name would turn one SMS into many paid parts. Counted in characters, so an emoji is never cut in half.
+export const cleanName = (value, max) =>
+  typeof value === 'string' ? [...value.replace(/\s+/g, ' ').trim()].slice(0, max).join('').trim() : '';
+
 app.post('/api/draws', async (req, res) => {
-  const { name, ownerName, isTest, inviteMode, autoDraw, creationSecret } = req.body;
-  const CREATION_SECRET = process.env.CREATION_SECRET;
+  const { isTest, inviteMode, autoDraw, creationSecret } = req.body;
+  const name = cleanName(req.body.name, 60), ownerName = cleanName(req.body.ownerName, 40);
   const ownerPhone = await getSessionPhone(req);
   // Every round has a verified owner; that login is the organiser's admin access.
   if (!ownerPhone) return res.status(401).json({ error: 'Please verify your phone number first.' });
   // Verified organisers who already own a draw were let in by the passphrase once; don't ask again.
-  if (CREATION_SECRET && creationSecret !== CREATION_SECRET && !(await ownsADraw(ownerPhone))) {
-    return res.status(403).json({ error: 'Invalid passphrase.' });
+  if (!(await ownsADraw(ownerPhone))) {
+    const pass = await passphraseCheck(req, creationSecret);
+    if (pass !== 'ok') return passphraseRefused(res, pass);
   }
   if (!name?.trim() || !ownerName?.trim()) {
     return res.status(400).json({ error: 'Name and owner name are required.' });
@@ -413,7 +443,8 @@ app.post('/api/admin/:token/participants', async (req, res) => {
   const draw = rows[0];
   if (draw.drawn_at) return res.status(409).json({ error: 'Draw already completed.' });
 
-  const { name, phone } = req.body;
+  const { phone } = req.body;
+  const name = cleanName(req.body.name, 40);
   if (!name?.trim() || !phone?.trim()) {
     return res.status(400).json({ error: 'Name and phone number are required.' });
   }
@@ -550,7 +581,7 @@ app.post('/api/admin/:token/join-links', async (req, res) => {
   });
   if (!rows.length) return res.status(404).json({ error: 'Draw not found.' });
   const id = rows[0].id;
-  const name = typeof req.body.name === 'string' ? req.body.name.trim().slice(0, 40) : '';
+  const name = cleanName(req.body.name, 40);
   const code = nanoid(16);
   const now = Date.now();
   const expiresAt = new Date(now + JOIN_LINK_MS).toISOString();
@@ -670,7 +701,8 @@ async function joinChecks(req, res, graceMs = 0) {
   if (draw.drawn_at) return void res.status(409).json({ error: 'This draw has already happened.' });
   if (draw.invite_mode === 'strict') return void res.status(403).json({ error: 'This draw is by invitation only.' });
 
-  const { name, phone } = req.body;
+  const { phone } = req.body;
+  const name = cleanName(req.body.name, 40);
   if (!name?.trim() || !phone?.trim()) return void res.status(400).json({ error: 'Name and phone number are required.' });
   const normalised = normalisePhone(phone);
   if (!isValidPhone(normalised)) return void invalidPhone(res);
@@ -915,12 +947,12 @@ app.post('/api/owner/otp/request', async (req, res) => {
 
   // Only text numbers that organise or take part in a round, or that are about to create one
   // (passphrase-gated), so this endpoint can't be used to send SMS to arbitrary numbers.
-  const CREATION_SECRET = process.env.CREATION_SECRET;
-  const mayCreate = !CREATION_SECRET || creationSecret === CREATION_SECRET;
-  if (!mayCreate && !(await ownsADraw(normalised)) && !(await isParticipantAnywhere(normalised))) {
+  const known = (await ownsADraw(normalised)) || (await isParticipantAnywhere(normalised));
+  const pass = known ? 'ok' : await passphraseCheck(req, creationSecret);
+  if (pass !== 'ok') {
     // On the create form, a wrong passphrase must say so (POST /api/draws reveals it anyway).
     // On the login form, stay silent so the response doesn't reveal which numbers own draws.
-    if (forCreate) return res.status(403).json({ error: 'Invalid passphrase.' });
+    if (forCreate) return passphraseRefused(res, pass);
     return res.json({ success: true });
   }
 

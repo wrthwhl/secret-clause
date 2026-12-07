@@ -112,6 +112,13 @@ export async function initDb() {
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    -- One row per wrong passphrase of the last 24 hours, to limit guessing (see passphraseCheck in app.js).
+    CREATE TABLE IF NOT EXISTS passphrase_tries (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      ip         TEXT DEFAULT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
     CREATE TABLE IF NOT EXISTS owner_otps (
       id         INTEGER PRIMARY KEY AUTOINCREMENT,
       phone      TEXT NOT NULL,
