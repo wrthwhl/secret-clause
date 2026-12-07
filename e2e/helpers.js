@@ -53,8 +53,11 @@ export async function createRound(page, { name, inviteOnly = false, phone = newP
 
 export async function createLink(page, name) {
   const before = await page.locator('#inviteUrl').count() ? await page.locator('#inviteUrl').innerText() : '';
+  // Named links are made under "Manage links".
+  const links = page.locator('#links');
+  if (!(await links.getAttribute('open') !== null)) await links.locator('summary').click();
   await page.locator('#linkName').fill(name);
-  await page.getByRole('button', { name: 'Create invite link' }).click();
+  await links.getByRole('button', { name: 'Create invite link' }).click();
   await expect(page.locator('#inviteUrl')).not.toHaveText(before || ' ');
   return page.locator('#inviteUrl').innerText();
 }

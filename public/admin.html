@@ -40,7 +40,8 @@
     .sms-alert ul { list-style: none; margin: 0.4rem 0 0; padding: 0; }
     .sms-alert li { display: flex; align-items: center; gap: 0.5rem; padding: 0.2rem 0; flex-wrap: wrap; }
     .sms-alert .hint { color: var(--muted); font-size: 0.75rem; margin-top: 0.4rem; }
-    .sms-alert .reason, .sms-entry .reason { flex-basis: 100%; color: var(--muted); font-size: 0.75rem; }
+    .sms-alert .reason { color: var(--muted); font-size: 0.75rem; margin-top: 0.3rem; }
+    .sms-entry .reason { flex-basis: 100%; color: var(--muted); font-size: 0.75rem; }
     .sms-entry { flex-wrap: wrap; }
     .sms-entry .reason { padding-left: 1.4rem; }
 
@@ -160,26 +161,37 @@
   function renderTopLinks(data) {
     const el = document.getElementById('topLinks');
     el.innerHTML = data.loggedIn
-      ? `<a href="/draws">${t('admin_back_my_draws')}</a>${data.myViewUrl ? `<a href="${esc(data.myViewUrl)}">${t('admin_my_assignment')}</a>` : ''}`
+      ? `<a href="/draws">${t('admin_back_my_draws')}</a>${data.myViewUrl && !(justDrawn && data.myReceiver) ? `<a href="${esc(data.myViewUrl)}">${t('admin_my_assignment')}</a>` : ''}`
       : '';
   }
 
   function renderAlert(data, drawn) {
     const failed = data.participants.filter(hasFailedSms);
     if (!failed.length) return '';
-    const action = (p) => {
-      if (drawn) return `<button class="btn btn-ghost" style="font-size:0.72rem;padding:0.1rem 0.5rem" data-notify-id="${p.id}" data-notify-name="${esc(p.name)}">${t('admin_resend_assignment_btn')}</button>`;
-      if (p.status === 'pending') return `<button class="btn btn-ghost" style="font-size:0.72rem;padding:0.1rem 0.5rem" data-resend-id="${p.id}" data-resend-name="${esc(p.name)}">${t('admin_resend_btn')}</button>`;
-      return '';
-    };
+    // Before the draw only pending invitations can be sent again.
+    const resendable = drawn ? failed : failed.filter(p => p.status === 'pending');
+    const reasons = [...new Set(failed.map(p => lastEntry(p).error).filter(Boolean).map(smsErrorText))];
     return `
       <div class="sms-alert" role="alert">
         <strong>${icon('alert')} ${t('admin_alert_title')}</strong>
-        <ul>${failed.map(p => `<li><span>${esc(p.name)} · ${esc(formatPhone(p.phone))}</span>${action(p)}${lastEntry(p).error ? `<span class="reason">${esc(smsErrorText(lastEntry(p).error))}</span>` : ''}</li>`).join('')}</ul>
+        <ul>${failed.map(p => `<li><span>${esc(p.name)} · ${esc(formatPhone(p.phone))}</span></li>`).join('')}</ul>
+        ${reasons.map(r => `<div class="reason">${esc(r)}</div>`).join('')}
         <div class="hint">${failed.some(p => ACCOUNT_ERRORS.has(lastEntry(p).error?.match(/^(\d+):/)?.[1]))
           ? t('admin_alert_hint_account')
           : drawn ? t('admin_alert_hint_drawn') : t('admin_alert_hint')}</div>
+        ${resendable.length ? `<button class="btn btn-ghost btn-small" style="margin-top:0.6rem" data-resend-failed>${t('admin_resend_failed')}</button>` : ''}
       </div>`;
+  }
+
+  // One after the other, then the page shows what is still failing.
+  async function resendFailed(btn) {
+    btn.disabled = true;
+    const drawn = !!drawData.drawnAt;
+    const failed = drawData.participants.filter(hasFailedSms).filter(p => drawn || p.status === 'pending');
+    for (const p of failed) {
+      await fetch(`/api/admin/${token}/participants/${p.id}/${drawn ? 'notify' : 'resend'}`, { method: 'POST' }).catch(() => {});
+    }
+    await load();
   }
 
   // One closed line, so it doesn't distract. Opens to the full list.
@@ -212,6 +224,14 @@
     } catch (err) {
       flash('error', err.message);
     }
+  }
+
+  // How many got their SMS with the match.
+  function doneText(data) {
+    const total = data.participants.filter(p => p.status === 'confirmed').length;
+    const sent = total - data.participants.filter(p => p.status === 'confirmed' && hasFailedSms(p)).length;
+    if (sent === total) return t('admin_done_sms');
+    return sent ? th('admin_done_sms_some', { sent, total }) : t('admin_done_sms_none');
   }
 
   function render(data) {
@@ -308,7 +328,7 @@
           <div id="drawMsg"></div>
         </div>` : `
         <div style="margin-top:1rem;padding:1rem;background:var(--green-soft);border-radius:8px;text-align:center">
-          <p style="color:var(--green);font-size:0.9rem">${icon('checkCircle')} ${data.isTest ? t('admin_done_test') : t('admin_done_sms')}</p>
+          <p style="color:var(--green);font-size:0.9rem">${icon('checkCircle')} ${data.isTest ? t('admin_done_test') : doneText(data)}</p>
           <p style="color:var(--muted);font-size:0.8rem;margin-top:0.3rem">${data.isTest ? '' : t('admin_private')}</p>
         </div>
         <div id="addMsg"></div>
@@ -318,14 +338,15 @@
           ${data.testLog.map(e => `<div class="test-log-item"><strong>${esc(e.giver)}</strong> → ${esc(e.receiver)}<a href="${esc(e.viewUrl)}" target="_blank">${t('admin_view')}</a></div>`).join('')}
         </div>` : ''}`}
 
+      ${drawn ? `
       <div class="divider" style="margin-top:1.25rem"></div>
-      <div class="quiet-link">${linkBox('roundUrl', t('admin_round_link_label'), `${location.origin}/draws/${data.slug}`, t('admin_round_link_hint'))}</div>
+      <div class="quiet-link">${linkBox('roundUrl', t('admin_round_link_label'), `${location.origin}/draws/${data.slug}`, t('admin_round_link_hint'))}</div>` : ''}
     `;
 
     // An organiser who takes part: the draw runs on into Santa showing them their own match.
     const myReveal = document.getElementById('myReveal');
     if (myReveal) {
-      renderReveal(myReveal, { round: data.name, me: data.myName, receiver: data.myReceiver, members: [], afterDraw: true });
+      renderReveal(myReveal, { round: '', santa: santaOf(data.name), me: data.myName, receiver: data.myReceiver, members: [], afterDraw: true });
       justDrawn = false; // once; a reload shows the page without it
     }
 
@@ -353,6 +374,8 @@
     const stop = e.target.closest('[data-link-stop]');
     if (stop) return stopLinks(stop.dataset.linkStop);
     if (e.target.closest('[data-links-stop]')) return stopLinks();
+    const again = e.target.closest('[data-resend-failed]');
+    if (again) return resendFailed(again);
     const invite = e.target.closest('[data-issue-invite]');
     if (invite) {
       const i = drawData.joinIssues.find(x => String(x.id) === invite.dataset.issueInvite);
@@ -555,17 +578,20 @@
   function renderLinks(data) {
     const links = data.joinLinks;
     if (freshLink && !links.some(l => l.id === freshLink.id)) freshLink = null; // stopped or expired
+    // A link is shown only once, when it is made: the server keeps no readable copy.
     return `
-      ${freshLink ? linkBox('inviteUrl', t('admin_invite_link_label'), freshLink.url, th('admin_link_once', { date: linkDate(freshLink.expiresAt) }))
-        : `<label for="linkName">${t('admin_invite_link_label')}</label>`}
-      <div class="add-row link-row-new">
-        <input type="text" id="linkName" placeholder="${t('admin_link_name_ph')}" aria-label="${t('admin_link_name_ph')}" maxlength="40">
-        <button class="btn btn-ghost" onclick="createLink(this)" style="white-space:nowrap">${t('admin_link_create')}</button>
-      </div>
+      ${freshLink
+        ? linkBox('inviteUrl', t('admin_invite_link_label'), freshLink.url, `${t('admin_invite_warning')} ${th('admin_link_once', { date: linkDate(freshLink.expiresAt) })}`)
+        : `<label>${t('admin_invite_link_label')}</label>
+           <button class="btn btn-ghost" style="width:100%" onclick="createLink(this)">${t('admin_link_create')}</button>`}
       <div id="linkMsg"></div>
-      ${links.length ? `
       <details class="issues" id="links">
-        <summary>${links.length === 1 ? t('admin_links_one') : th('admin_links_many', { n: links.length })}</summary>
+        <summary>${t('admin_links_manage')}${links.length ? ` (${links.length === 1 ? t('admin_links_one') : th('admin_links_many', { n: links.length })})` : ''}</summary>
+        <p class="hint">${t('admin_links_explain')}</p>
+        <div class="add-row link-row-new">
+          <input type="text" id="linkName" placeholder="${t('admin_link_name_ph')}" aria-label="${t('admin_link_name_ph')}" maxlength="40">
+          <button class="btn btn-ghost" onclick="createLink(this)" style="white-space:nowrap">${t('admin_link_create')}</button>
+        </div>
         ${links.map(l => `
           <div class="person-item">
             <div class="person-main">
@@ -576,7 +602,7 @@
             <button class="icon-btn" data-link-stop="${l.id}" aria-label="${th('admin_link_stop', { name: linkName(l) })}" title="${th('admin_link_stop', { name: linkName(l) })}">${icon('x')}</button>
           </div>`).join('')}
         ${links.length > 1 ? `<p style="margin-top:0.5rem"><button class="text-btn" data-links-stop>${t('admin_links_stop_all')}</button></p>` : ''}
-      </details>` : ''}
+      </details>
       ${renderCards()}`;
   }
 
@@ -611,7 +637,7 @@
     try {
       const r = await fetch(`/api/admin/${token}/join-links`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: document.getElementById('linkName').value.trim() }),
+        body: JSON.stringify({ name: document.getElementById('linkName')?.value.trim() || '' }),
       });
       const data = await r.json();
       if (!r.ok) throw new Error(errorText(data));

@@ -199,6 +199,7 @@ input::placeholder { color: var(--muted); opacity: 0.55; }
   margin: 1rem 0 0.5rem;
 }
 .reveal-label { color: var(--muted); font-size: 0.875rem; }
+.reveal-label:empty { display: none; }
 .reveal-icon { display: flex; justify-content: center; }
 
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

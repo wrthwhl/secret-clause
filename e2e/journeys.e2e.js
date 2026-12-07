@@ -112,7 +112,7 @@ test('a link is shown once, and removing someone offers to stop it', async ({ pe
   await organiser.reload();
   await organiser.getByRole('button', { name: 'Remove Second' }).click();
   await organiser.getByRole('button', { name: 'Stop link' }).click();
-  await expect(organiser.locator('#links')).toHaveCount(0);
+  await expect(organiser.locator('#links .link-stats')).toHaveCount(0);
 
   const page = await person();
   await page.goto(url);
