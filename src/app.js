@@ -122,6 +122,14 @@ async function getSessionPhone(req) {
   return s && s.participantId === null ? s.phone : null;
 }
 
+// A readable hint for the start page: whether this browser is logged in, owns a round, or is an app admin,
+// so the page shows the right form from the first moment instead of changing a moment later.
+// It grants nothing: every request is still checked against the login cookie (sc_owner), which pages can't read.
+const HINT_COOKIE_NAME = 'sc_hint';
+const setHint = (res, flags) => res.cookie(HINT_COOKIE_NAME, flags.filter(Boolean).join('.'), {
+  maxAge: COOKIE_MAX_AGE, sameSite: 'lax', secure: process.env.NODE_ENV === 'production',
+});
+
 async function startSession(res, phone, participantId = null) {
   const sessionToken = nanoid(32);
   await db.execute({
@@ -134,6 +142,7 @@ async function startSession(res, phone, participantId = null) {
     sameSite: 'lax',
     secure: process.env.NODE_ENV === 'production',
   });
+  if (participantId === null) setHint(res, ['in']);
 }
 
 // Page addresses: /draws (your list), /draws/<slug> (your side of a round), /draws/<slug>/admin (managing it).
@@ -1088,12 +1097,16 @@ app.post('/api/owner/logout', async (req, res) => {
   const ownerToken = req.cookies?.[OWNER_COOKIE_NAME];
   if (ownerToken) await db.execute({ sql: 'DELETE FROM owner_sessions WHERE token = ?', args: [ownerToken] });
   res.clearCookie(OWNER_COOKIE_NAME);
+  res.clearCookie(HINT_COOKIE_NAME);
   res.json({ success: true });
 });
 
 app.get('/api/my-draws', async (req, res) => {
   const phone = await getSessionPhone(req);
-  if (!phone) return res.status(401).json({ error: 'Not logged in.' });
+  if (!phone) {
+    if (req.cookies?.[HINT_COOKIE_NAME]) res.clearCookie(HINT_COOKIE_NAME);
+    return res.status(401).json({ error: 'Not logged in.' });
+  }
 
   const { rows: owned } = await db.execute({
     sql: `SELECT d.id, d.name, d.slug, d.admin_token, d.drawn_at, d.created_at, d.is_test, d.invite_mode,
@@ -1143,6 +1156,7 @@ app.get('/api/my-draws', async (req, res) => {
   }
 
   const draws = [...byId.values()].sort((a, b) => (b.createdAt > a.createdAt ? 1 : b.createdAt < a.createdAt ? -1 : 0));
+  setHint(res, ['in', owned.length && 'owner', isAppAdmin(phone) && 'admin']);
   res.json({ phone, draws, isAppAdmin: isAppAdmin(phone) });
 });
 

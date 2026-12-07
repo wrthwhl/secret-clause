@@ -21,6 +21,13 @@
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Secret Clause: Easy und geheim.">
   <meta name="twitter:card" content="summary_large_image">
+  <script>
+    // Before the page is drawn: the login hint decides which fields the form shows (see sc_hint in src/app.js).
+    (function () {
+      var m = document.cookie.match(/(?:^|; )sc_hint=([^;]*)/);
+      if (m) m[1].split('.').forEach(function (f) { if (/^\w+$/.test(f)) document.documentElement.classList.add('hint-' + f); });
+    })();
+  </script>
   <link rel="stylesheet" href="/style.css">
   <style>
     .hero {
@@ -54,10 +61,12 @@
       .card, .home-link { grid-column: 2; }
     }
 
-    /* Until the page knows whether you are logged in, the form and the link stay invisible, then fade in already
-       in their final state: logged-in people never see the phone and passphrase fields appear and vanish. */
-    .card, .home-link { transition: opacity 0.2s ease; }
-    .checking-login .card, .checking-login .home-link { opacity: 0; visibility: hidden; }
+    /* The form's fields follow the login hint (sc_hint, read in <head> before the page is drawn), so they are
+       right from the first moment. The check below confirms it; the number fills in the reserved line. */
+    #ownerLinked { display: none; min-height: 1.2em; }
+    .hint-in #ownerPhoneField, .hint-owner #passField { display: none; }
+    .hint-in #ownerLinked { display: block; }
+    .hint-admin #testField { display: flex; }
 
     .form-stack { display: flex; flex-direction: column; gap: 1.1rem; }
 
@@ -145,7 +154,7 @@
 
   </style>
 </head>
-<body class="checking-login">
+<body>
 <div class="page">
 
   <div class="hero">
@@ -178,7 +187,7 @@
         <input type="tel" id="ownerPhone" data-i18n-ph="check_phone_ph" placeholder="" autocomplete="tel" style="margin-bottom:0">
         <span style="font-size:0.75rem;color:var(--muted)" data-i18n="home_your_phone_hint"></span>
       </div>
-      <p id="ownerLinked" style="display:none;font-size:0.8rem;color:var(--green)"></p>
+      <p id="ownerLinked" style="font-size:0.8rem;color:var(--green)"></p>
 
       <div class="field">
         <label data-i18n="home_who_joins"></label>
@@ -255,18 +264,18 @@
   const $ = (id) => document.getElementById(id);
   function showMsg(id, kind, text) { $(id).className = `msg msg-${kind}`; $(id).textContent = text; }
 
-  const showForm = () => document.body.classList.remove('checking-login');
-  setTimeout(showForm, 2000); // if the check hangs, show the form as for someone not logged in
   fetch('/api/my-draws').then(r => r.ok ? r.json() : null).then(data => {
-    if (!data) return;
+    // The hint was old (the login has run out): show the full form after all.
+    if (!data) return document.documentElement.classList.remove('hint-in', 'hint-owner', 'hint-admin');
     loggedInPhone = data.phone;
     $('testField').hidden = !data.isAppAdmin;
-    $('ownerPhoneField').style.display = 'none';
     $('ownerLinked').textContent = t('home_linked_to').replace('{phone}', data.phone);
-    $('ownerLinked').style.display = '';
-    // Organisers who already own a draw were admitted by the passphrase once.
-    if (data.draws.some(d => d.owner)) $('passField').style.display = 'none';
-  }).catch(() => {}).finally(showForm);
+    // Same classes as the hint sets, now confirmed. Organisers who already own a draw were admitted by the passphrase once.
+    const root = document.documentElement.classList;
+    root.add('hint-in');
+    root.toggle('hint-owner', data.draws.some(d => d.owner));
+    root.toggle('hint-admin', !!data.isAppAdmin);
+  }).catch(() => {});
 
   // Auto-draw only makes sense when there is a fixed guest list to wait for.
   const inviteMode = () => document.querySelector('input[name="inviteMode"]:checked').value;

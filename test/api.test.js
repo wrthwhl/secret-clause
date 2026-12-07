@@ -1007,6 +1007,23 @@ describe('Owner: passphrase and alerts', () => {
     }
   });
 
+  it('sets a readable login hint for the start page, and clears it when the login is gone', async () => {
+    const hint = (r) => r.headers['set-cookie']?.find(c => c.startsWith('sc_hint='));
+    const r1 = await request(app).post('/api/owner/otp/request').send({ phone: OWNER });
+    expect(r1.status).toBe(200);
+    const { rows } = await db.execute({ sql: 'SELECT code FROM owner_otps WHERE phone = ? ORDER BY id DESC LIMIT 1', args: [OWNER] });
+    const verified = await request(app).post('/api/owner/otp/verify').send({ phone: OWNER, code: rows[0].code });
+    expect(hint(verified)).toMatch(/^sc_hint=in;/);
+    expect(hint(verified)).not.toMatch(/HttpOnly/i); // the page has to read it
+    const cookie = verified.headers['set-cookie'].find(c => c.startsWith('sc_owner=')).split(';')[0];
+    await request(app).post('/api/draws').set('Cookie', cookie).send({ name: 'A', ownerName: 'M' });
+    expect(hint(await request(app).get('/api/my-draws').set('Cookie', cookie))).toMatch(/^sc_hint=in\.owner;/);
+    // The hint alone gets you nothing.
+    expect((await request(app).get('/api/my-draws').set('Cookie', 'sc_hint=in.owner.admin')).status).toBe(401);
+    expect(hint(await request(app).get('/api/my-draws').set('Cookie', 'sc_hint=in.owner'))).toMatch(/^sc_hint=;/);
+    expect(hint(await request(app).post('/api/owner/logout').set('Cookie', cookie))).toMatch(/^sc_hint=;/);
+  });
+
   it('names are cut to the form lengths and kept on one line', async () => {
     const cookie = await login();
     const long = 'A'.repeat(500);
