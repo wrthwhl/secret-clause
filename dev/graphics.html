@@ -25,7 +25,7 @@
 <body>
 <div class="page">
   <div class="logo"><h1>Graphics</h1></div>
-  <p class="intro">Every picture in public/, its size, and which files use it. Animated pictures play; see also <a href="/dev/animations.html">all animations</a>.</p>
+  <p class="intro">Every picture in public/, its size, and which files use it, read from the files each time this page opens. Animated pictures play; see also <a href="/dev/animations.html">all animations</a>.</p>
   <div class="grid" id="grid"></div>
 </div>
 <script src="/i18n.js"></script>
@@ -37,7 +37,9 @@
         <h2>${esc(p.file)}</h2>
         <div class="meta"><span class="dims"></span>${kb(p.bytes)}</div>
         <div class="pic"><img src="/${esc(p.file)}" alt="" loading="lazy"></div>
-        <div class="used">${p.usedIn.length ? 'Used in ' + p.usedIn.map(esc).join(', ') : '<b>No direct mention</b> (the name may be assembled in code, as for santa-${…}.webp and og/${n}.jpg)'}</div>
+        <div class="used">${p.usedIn.length ? 'Used in ' + p.usedIn.map(esc).join(', ')
+          : p.builtIn.length ? 'Name may be built in ' + p.builtIn.map(b => `${esc(b.name)} <code>${esc(b.pattern)}</code>`).join(', ')
+          : '<b>Not used</b>: no file mentions it'}</div>
       </div>`).join('');
     // Width and height once each picture has loaded; tiny ones are shown bigger, without smoothing.
     document.querySelectorAll('.pic img').forEach(img => img.addEventListener('load', () => {

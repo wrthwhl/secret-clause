@@ -198,10 +198,30 @@ if (!process.env.AWS_LAMBDA_FUNCTION_NAME && process.env.NODE_ENV !== 'productio
     const pictures = all.filter(f => /\.(png|webp|jpe?g|gif|svg|ico)$/i.test(f)).sort();
     const code = await Promise.all(all.filter(f => /\.(html|js|css|webmanifest)$/.test(f))
       .map(async f => [f, await readFile(join(root, f), 'utf8')]));
+    // The server code builds some picture addresses too (the share pictures).
+    const srcDir = join(process.cwd(), 'src');
+    code.push(...await Promise.all((await readdir(srcDir)).filter(f => f.endsWith('.js'))
+      .map(async f => [`src/${f}`, await readFile(join(srcDir, f), 'utf8')])));
+    // Names built in code, such as the reveal film's name built from santa: each becomes a pattern. A choice like
+    // x ? '-woman' : '' keeps its two options; anything else stands for one word with dashes.
+    // A leading ${BASE_URL} or ${dir} is dropped, so the pattern matches the end of the path.
+    // A pattern can match more than the code ever builds, so the page says "may be built".
+    const quote = s => s.replace(/[.*+?^()|[\]\\]/g, '\\$&');
+    const slot = /\$\{[^}]*\}/;
+    const built = code.flatMap(([name, text]) =>
+      [...text.matchAll(/(?:[\w\-./]|\$\{[^}]*\})*\$\{[^}]*\}(?:[\w\-./]|\$\{[^}]*\})*\.(?:png|webp|jpe?g|gif|svg)\b/g)].map(([raw]) => {
+        const pattern = raw.replace(/^(?:\$\{[^}]*\})?\/*/, '').split(new RegExp(`(${slot.source})`)).map(part => {
+          if (!slot.test(part)) return quote(part);
+          const options = part.match(/\?\s*'([^']*)'\s*:\s*'([^']*)'/);
+          return options ? `(?:${options.slice(1).map(quote).join('|')})` : '[\\w-]+';
+        }).join('');
+        return { name, pattern: raw.replace(/\$\{[^}]*\}/g, '…'), re: new RegExp(`(?:^|/)${pattern}$`) };
+      }));
     res.json(await Promise.all(pictures.map(async f => ({
       file: f,
       bytes: (await stat(join(root, f))).size,
       usedIn: code.filter(([, text]) => text.includes(f.split('/').pop()) || text.includes('/' + f)).map(([name]) => name),
+      builtIn: [...new Map(built.filter(b => b.re.test(f)).map(({ name, pattern }) => [name, { name, pattern }])).values()],
     }))));
   });
 }
