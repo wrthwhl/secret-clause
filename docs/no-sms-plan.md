@@ -60,4 +60,5 @@ Almost every use of the phone is *"is this the same as that?"*. A column that ho
 - Email language: the language the person used on the site. Stored per person (`lang`); someone the organiser adds gets the organiser's language until they visit themselves.
 - Fields: where SMS is allowed, show a phone field and an email field; otherwise email only.
 - SMS stays possible per round (later per group or organiser), see "Where SMS is allowed".
+- Wording agreed: subject on the first line, code in the subject, no emoji at the start of an email line. No receiver name in any email or SMS; the round page reveals it. Texts in `src/email.js` and `src/sms.js`.
 - Email provider: Resend (Proton SMTP and self-hosting were considered and dropped: the app would send from a personal mail account, and self-hosted mail lands in spam).

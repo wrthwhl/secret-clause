@@ -20,3 +20,43 @@ export async function sendEmail(to, { subject, text }, env = process.env) {
   if (!res.ok) throw new EmailError(body.message || `Resend answered ${res.status}`, res.status);
   return { id: body.id };
 }
+
+// The emails, in the language the person used on the site (de or en; anything else gets German, as the SMS do).
+// The receiver's name is never in an email: subjects and previews show on lock screens, and the round page reveals it.
+const TEXTS = {
+  de: {
+    otp: (code) => ({
+      subject: `Dein Secret-Clause-Code: ${code}`,
+      text: `Dein Code: ${code}\nEr gilt 10 Minuten.\n\nHast du keinen Code verlangt? Dann kannst du diese E-Mail einfach ignorieren.`,
+    }),
+    invite: (owner, round, link) => ({
+      subject: `${owner} lädt dich zum Wichteln ein`,
+      text: `${owner} hat dich zur Wichtelrunde „${round}" eingeladen.\n\nEinladung annehmen:\n${link}\n\n`
+        + `Kennst du ${owner} nicht? Öffne den Link und tippe auf „Das bin ich nicht". Dann bekommst du keine Nachrichten mehr zu dieser Runde.`,
+    }),
+    assignment: (round, link) => ({
+      subject: 'Die Auslosung ist gemacht',
+      text: `Die Auslosung für die Wichtelrunde „${round}" ist gemacht. Wen du beschenkst, siehst du hier:\n${link}\n\nPsst, nicht verraten.`,
+    }),
+  },
+  en: {
+    otp: (code) => ({
+      subject: `Your Secret Clause code: ${code}`,
+      text: `Your code: ${code}\nIt's valid for 10 minutes.\n\nDidn't ask for a code? Then you can simply ignore this email.`,
+    }),
+    invite: (owner, round, link) => ({
+      subject: `${owner} invites you to a Secret Santa`,
+      text: `${owner} has invited you to the Secret Santa round "${round}".\n\nAccept the invitation:\n${link}\n\n`
+        + `Don't know ${owner}? Open the link and tap "This isn't me". You won't get any more messages about this round.`,
+    }),
+    assignment: (round, link) => ({
+      subject: 'The draw is done',
+      text: `The draw for the Secret Santa round "${round}" is done. See who you're giving a present to here:\n${link}\n\nShh, don't tell.`,
+    }),
+  },
+};
+
+const texts = (lang) => TEXTS[lang] ?? TEXTS.de;
+export const otpEmail = (code, lang) => texts(lang).otp(code);
+export const inviteEmail = (ownerName, drawName, acceptUrl, lang) => texts(lang).invite(ownerName, drawName, acceptUrl);
+export const assignmentEmail = (drawName, viewUrl, lang) => texts(lang).assignment(drawName, viewUrl);

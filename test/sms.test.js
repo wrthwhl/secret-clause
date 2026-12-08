@@ -22,9 +22,9 @@ describe('twilioCredentials', () => {
 });
 
 describe('message formatters', () => {
-  it('assignmentMessage includes receiver name and view URL', () => {
-    const msg = assignmentMessage('Anna', 'https://example.com/view/abc');
-    expect(msg).toContain('Anna');
+  it('assignmentMessage names the round and links to it', () => {
+    const msg = assignmentMessage('Familie', 'https://example.com/view/abc');
+    expect(msg).toContain('Wichtelrunde „Familie"');
     expect(msg).toContain('https://example.com/view/abc');
   });
 
@@ -41,7 +41,7 @@ describe('message formatters', () => {
   });
 
   it('German texts call it Wichteln, not a raffle (Verlosung)', () => {
-    expect(inviteMessage('Marco', 'Familie', 'https://x/accept/t')).toContain('zum Wichteln „Familie"');
+    expect(inviteMessage('Marco', 'Familie', 'https://x/accept/t')).toContain('zur Wichtelrunde „Familie"');
     expect(addedMessage('Marco', 'Familie')).toContain('zur Wichtelrunde „Familie"');
     for (const msg of [inviteMessage('M', 'F', 'u'), addedMessage('M', 'F')]) expect(msg).not.toMatch(/Verlosung/);
   });
@@ -52,9 +52,7 @@ describe('message formatters', () => {
     expect(msg).toContain('Family Draw');
   });
 
-  it('assignmentMessage does not leak the receiver to the wrong person', () => {
-    const msg = assignmentMessage('Anna', 'https://example.com/view/abc');
-    // The message is about giving TO Anna — it should not mention any third party
-    expect(msg).not.toContain('Bob');
+  it('assignmentMessage never holds the receiver, only the round', () => {
+    expect(assignmentMessage.length).toBe(2); // round name and link: the receiver can't be passed in
   });
 });

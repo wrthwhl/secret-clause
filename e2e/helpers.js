@@ -81,7 +81,7 @@ export async function draw(page) {
 
 // Opens the link from the assignment SMS and returns the name shown.
 export async function receiver(page, phone) {
-  await page.goto(await link(phone, /Du beschenkst.*?(http\S+)/));
+  await page.goto(await link(phone, /Wen du beschenkst.*?(http\S+)/));
   await expect(page.locator('.reveal-tap')).toBeVisible();
   await expect(page.locator('.reveal-name')).toHaveCount(0); // not before the tap
   await page.getByRole('button', { name: 'Click to reveal' }).click();

@@ -283,7 +283,7 @@ async function runDraw(draw, { auto = false } = {}) {
     const giver = participantMap[giverId];
     const receiver = participantMap[receiverId];
     const viewUrl = `${BASE_URL}/view/${giver.token}`;
-    const msg = assignmentMessage(receiver.name, roundLink(draw.slug, giver.token));
+    const msg = assignmentMessage(draw.name, roundLink(draw.slug, giver.token));
 
     if (draw.is_test) {
       testResults.push({ giver: giver.name, receiver: receiver.name, viewUrl });
@@ -554,10 +554,10 @@ app.post('/api/admin/:token/participants/:id/notify', async (req, res) => {
 
   const viewUrl = roundLink(draw.slug, p.token);
   if (draw.is_test) {
-    testLog(`Resend assignment to ${p.name}: ${assignmentMessage(p.receiver_name, viewUrl)}`,
+    testLog(`Resend assignment to ${p.name}: ${assignmentMessage(draw.name, viewUrl)}`,
       { event: 'resend assignment', roundId: draw.id, participant: p, receiver: p.receiver_name, hasLink: true });
   } else {
-    try { await sendToParticipant(p, assignmentMessage(p.receiver_name, viewUrl), 'assignment_resent'); }
+    try { await sendToParticipant(p, assignmentMessage(draw.name, viewUrl), 'assignment_resent'); }
     catch (err) { return res.status(smsStatus(err)).json({ error: 'Could not send SMS.' }); }
   }
   res.json({ success: true });

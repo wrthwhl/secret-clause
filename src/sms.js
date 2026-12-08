@@ -29,8 +29,9 @@ export async function deliveryStatus(sid) {
 
 export const RELEASE_CHECK_MESSAGE = 'Secret Clause: Test-SMS nach einem Release. Alles funktioniert.';
 
-export function assignmentMessage(receiverName, viewUrl) {
-  return `🎅 Secret Clause: Du beschenkst ${receiverName}! Psst, nicht verraten. Nachschauen kannst du jederzeit hier: ${viewUrl}`;
+// No name here: lock screens show texts, and the round page reveals it.
+export function assignmentMessage(drawName, viewUrl) {
+  return `🎅 Secret Clause: Die Auslosung für die Wichtelrunde „${drawName}" ist gemacht. Wen du beschenkst, siehst du hier: ${viewUrl}`;
 }
 
 export function otpMessage(code) {
@@ -38,7 +39,7 @@ export function otpMessage(code) {
 }
 
 export function inviteMessage(ownerName, drawName, acceptUrl) {
-  return `🎄 ${ownerName} hat dich zum Wichteln „${drawName}" eingeladen. Einladung annehmen: ${acceptUrl}`;
+  return `🎄 ${ownerName} hat dich zur Wichtelrunde „${drawName}" eingeladen. Einladung annehmen: ${acceptUrl}`;
 }
 
 export function addedMessage(ownerName, drawName) {

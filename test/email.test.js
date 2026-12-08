@@ -32,3 +32,33 @@ describe('sendEmail', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 });
+
+describe('email texts', async () => {
+  const { otpEmail, inviteEmail, assignmentEmail } = await import('../src/email.js');
+
+  it('puts the code in subject and text', () => {
+    for (const lang of ['de', 'en']) {
+      const { subject, text } = otpEmail('123456', lang);
+      expect(subject).toContain('123456');
+      expect(text).toContain('123456');
+    }
+  });
+
+  it('invites to the round with its link, in either language', () => {
+    expect(inviteEmail('Marco', 'Familie', 'https://x/r/a#k=t', 'de').text).toContain('zur Wichtelrunde „Familie" eingeladen');
+    expect(inviteEmail('Marco', 'Family', 'https://x/r/a#k=t', 'en').text).toContain('the Secret Santa round "Family"');
+    expect(inviteEmail('Marco', 'Familie', 'https://x/r/a#k=t', 'de').text).toContain('https://x/r/a#k=t');
+  });
+
+  it('falls back to German for other languages', () => {
+    expect(otpEmail('1', 'fr').subject).toBe(otpEmail('1', 'de').subject);
+    expect(otpEmail('1', undefined).subject).toBe(otpEmail('1', 'de').subject);
+  });
+
+  it('never carries the receiver: only round and link go in', () => {
+    expect(assignmentEmail.length).toBe(3);
+    const { subject, text } = assignmentEmail('Familie', 'https://x/r/a#k=t', 'de');
+    expect(subject).not.toContain('Familie');
+    expect(text).toContain('https://x/r/a#k=t');
+  });
+});
