@@ -64,3 +64,10 @@ it('changes the numbers and nothing else, however often it starts', async () => 
     .toEqual([[1, 2], [2, 3], [3, 1]]);
   expect((await db.execute('SELECT drawn_at FROM draws')).rows[0].drawn_at).toBe('2026-12-01 10:00:00');
 });
+
+it('rounds from before keep their SMS; rounds made later start without, also after a restart', async () => {
+  expect((await db.execute('SELECT sms_allowed FROM draws WHERE id = 1')).rows[0].sms_allowed).toBe(1);
+  await db.execute("INSERT INTO draws (id, name, slug, admin_token, owner_name) VALUES (2, 'New', 'new', 'admin2', 'O')");
+  for (let i = 0; i < 2; i++) await initDb();
+  expect((await db.execute('SELECT id, sms_allowed FROM draws ORDER BY id')).rows.map(r => [r.id, r.sms_allowed])).toEqual([[1, 1], [2, 0]]);
+});

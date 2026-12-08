@@ -62,3 +62,10 @@ Almost every use of the phone is *"is this the same as that?"*. A column that ho
 - SMS stays possible per round (later per group or organiser), see "Where SMS is allowed".
 - Wording agreed: subject on the first line, code in the subject, no emoji at the start of an email line. No receiver name in any email or SMS; the round page reveals it. Texts in `src/email.js` and `src/sms.js`.
 - Email provider: Resend (Proton SMTP and self-hosting were considered and dropped: the app would send from a personal mail account, and self-hosted mail lands in spam).
+
+## Status
+- Step 1 (address helper), step 2 (email sending and texts) and step 3 (server) are done; see git log.
+- Step 3 as built: `SMS_ENABLED=1` is the master switch (off when unset). `draws.sms_allowed` is off for new rounds; rounds that existed when the column was added keep SMS. App admins switch it with `POST /api/admin/:token/sms`. Phone logins only for app admins and numbers in a round with SMS. Email has its own daily cap, `EMAIL_DAILY_LIMIT` (default 100, Resend's free daily allowance). Each person's language is in `participants.lang`.
+- Browser tests (e2e) fail until step 4: the pages still only have a phone field, and new organisers can no longer log in by phone. Don't push before step 4.
+- Before the push that brings this live: set `SMS_ENABLED=1`, `RESEND_API_KEY` and `EMAIL_FROM` on Netlify, or the existing rounds stop sending SMS.
+

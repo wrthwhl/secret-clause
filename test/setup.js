@@ -13,6 +13,8 @@ process.env.BASE_URL = 'http://localhost:3000';
 process.env.TWILIO_ACCOUNT_SID = 'ACtest';
 process.env.TWILIO_AUTH_TOKEN = 'testtoken';
 process.env.TWILIO_PHONE_NUMBER = '+15000000000';
+// SMS on for the app; rounds still need their own switch (sms_allowed), off for new ones.
+process.env.SMS_ENABLED = '1';
 // Disable creation secret by default
 delete process.env.CREATION_SECRET;
 

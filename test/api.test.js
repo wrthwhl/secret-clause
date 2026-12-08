@@ -9,8 +9,18 @@ vi.mock('../src/sms.js', async (importOriginal) => {
   return { ...mod, sendSms: vi.fn().mockResolvedValue({}) };
 });
 
+// The same for email: real texts, no real sending.
+vi.mock('../src/email.js', async (importOriginal) => {
+  const mod = await importOriginal();
+  return { ...mod, sendEmail: vi.fn().mockResolvedValue({}) };
+});
+
 // Import after mock is registered so the spy reference is stable.
 const { sendSms } = await import('../src/sms.js');
+const { sendEmail } = await import('../src/email.js');
+
+// New rounds send no SMS until an app admin allows it (sms_allowed). Tests about SMS rounds allow it for all rounds.
+const allowSms = () => db.execute('UPDATE draws SET sms_allowed = 1');
 
 beforeAll(async () => {
   await initDb();
@@ -64,6 +74,8 @@ async function createDraw(overrides = {}) {
     .set('Cookie', await organiserCookie())
     .send({ name: 'Test Draw', ownerName: 'Marco', inviteMode: 'relaxed', ...overrides });
   expect(r.status).toBe(200);
+  // New rounds send no SMS until an app admin allows it; these tests are about rounds that do.
+  await db.execute({ sql: 'UPDATE draws SET sms_allowed = 1 WHERE admin_token = ?', args: [r.body.adminToken] });
   return r.body;
 }
 
@@ -134,7 +146,7 @@ describe('POST /api/draws', () => {
   it('enforces creation secret when set', async () => {
     process.env.CREATION_SECRET = 'hunter2';
     try {
-      const cookie = await organiserCookie('+41700000001');
+      const cookie = await organiserCookie('organiser2@example.ch');
       const r = await request(app)
         .post('/api/draws')
         .set('Cookie', cookie)
@@ -223,10 +235,11 @@ describe('Relaxed mode: self-join', () => {
 
     const r = await request(app)
       .post(`/api/draws/${await joinKey(adminToken)}/join`)
-      .set('Cookie', await organiserCookie('+41791000002'))
-      .send({ name: 'Bob', phone: '+41791000002' });
+      .set('Cookie', await organiserCookie('bob@example.ch'))
+      .send({ name: 'Bob', email: 'bob@example.ch' });
     expect(r.status).toBe(200);
     expect(sendSms).not.toHaveBeenCalled();
+    expect(sendEmail).not.toHaveBeenCalled();
 
     const updated = await getAdminDraw(adminToken);
     expect(updated.participants[0].status).toBe('confirmed');
@@ -793,7 +806,7 @@ describe('SMS log', () => {
 // ── Owner login / my draws ─────────────────────────────────────────────────
 
 describe('Owner login', () => {
-  const OWNER = '+41790000000';
+  const OWNER = 'owner@example.ch';
 
   async function latestOwnerCode(phone = OWNER) {
     const { rows } = await db.execute({
@@ -813,8 +826,8 @@ describe('Owner login', () => {
 
   it('login → create draw → draw shows in /api/my-draws', async () => {
     const cookie = await login();
-    expect(sendSms).toHaveBeenCalledOnce();
-    expect(sendSms.mock.calls[0][0]).toBe(OWNER);
+    expect(sendEmail).toHaveBeenCalledOnce();
+    expect(sendEmail.mock.calls[0][0]).toBe(OWNER);
 
     const c = await request(app).post('/api/draws').set('Cookie', cookie)
       .send({ name: 'Mine', ownerName: 'Marco' });
@@ -830,7 +843,7 @@ describe('Owner login', () => {
 
   it('does not show other owners’ draws', async () => {
     const a = await login(OWNER);
-    const b = await login('+41790000001');
+    const b = await login('other@example.ch');
     await request(app).post('/api/draws').set('Cookie', a).send({ name: 'A', ownerName: 'A' });
     const r = await request(app).get('/api/my-draws').set('Cookie', b);
     expect(r.body.draws).toEqual([]);
@@ -871,10 +884,10 @@ describe('Owner login', () => {
     try {
       const r1 = await request(app).post('/api/owner/otp/request').send({ phone: OWNER });
       expect(r1.status).toBe(200);
-      expect(sendSms).not.toHaveBeenCalled();
+      expect(sendEmail).not.toHaveBeenCalled();
 
       await request(app).post('/api/owner/otp/request').send({ phone: OWNER, creationSecret: 'hunter2' });
-      expect(sendSms).toHaveBeenCalledOnce();
+      expect(sendEmail).toHaveBeenCalledOnce();
 
       const cookie = (await request(app).post('/api/owner/otp/verify').send({ phone: OWNER, code: await latestOwnerCode() }))
         .headers['set-cookie'][0].split(';')[0];
@@ -882,9 +895,9 @@ describe('Owner login', () => {
         .send({ name: 'X', ownerName: 'Y', creationSecret: 'hunter2' });
 
       // Now a known owner: no passphrase needed to log in again.
-      sendSms.mockClear();
+      sendEmail.mockClear();
       await request(app).post('/api/owner/otp/request').send({ phone: OWNER });
-      expect(sendSms).toHaveBeenCalledOnce();
+      expect(sendEmail).toHaveBeenCalledOnce();
     } finally {
       delete process.env.CREATION_SECRET;
     }
@@ -907,7 +920,7 @@ describe('Owner login', () => {
 // ── Passphrase and failure alerts ──────────────────────────────────────────
 
 describe('Login code guesses', () => {
-  const phone = '+41791000009';
+  const phone = 'guess@example.ch';
   const ask = async () => {
     await request(app).post('/api/owner/otp/request').send({ phone });
     const { rows } = await db.execute({ sql: 'SELECT code FROM owner_otps WHERE phone = ? ORDER BY id DESC LIMIT 1', args: [phone] });
@@ -951,7 +964,7 @@ describe('Login code guesses', () => {
 });
 
 describe('Owner: passphrase and alerts', () => {
-  const OWNER = '+41790000000';
+  const OWNER = 'owner@example.ch';
 
   async function login(phone = OWNER, extra = {}) {
     const r1 = await request(app).post('/api/owner/otp/request').send({ phone, ...extra });
@@ -968,7 +981,7 @@ describe('Owner: passphrase and alerts', () => {
       const r = await request(app).post('/api/owner/otp/request')
         .send({ phone: OWNER, creationSecret: 'nope', forCreate: true });
       expect(r.status).toBe(403);
-      expect(sendSms).not.toHaveBeenCalled();
+      expect(sendEmail).not.toHaveBeenCalled();
     } finally {
       delete process.env.CREATION_SECRET;
     }
@@ -987,7 +1000,7 @@ describe('Owner: passphrase and alerts', () => {
       // The login form stays silent, as before, and sends nothing.
       const login = await request(app).post('/api/owner/otp/request').send({ phone: OWNER, creationSecret: 'hunter2' });
       expect(login.status).toBe(200);
-      expect(sendSms).not.toHaveBeenCalled();
+      expect(sendEmail).not.toHaveBeenCalled();
       // An hour later it works again.
       await db.execute("UPDATE passphrase_tries SET created_at = datetime('now', '-61 minutes')");
       expect((await request(app).post('/api/owner/otp/request').send({ phone: OWNER, creationSecret: 'hunter2', forCreate: true })).status).toBe(200);
@@ -1036,6 +1049,7 @@ describe('Owner: passphrase and alerts', () => {
     const c = await request(app).post('/api/draws').set('Cookie', cookie)
       .send({ name: `Family\n\n${long}`, ownerName: `🎄${long}`, inviteMode: 'strict' });
     expect(c.status).toBe(200);
+    await allowSms();
     const { rows: [d] } = await db.execute('SELECT name, owner_name FROM draws ORDER BY id DESC LIMIT 1');
     expect(d.name).toBe(`Family ${'A'.repeat(53)}`);
     expect([...d.owner_name]).toHaveLength(40);
@@ -1065,6 +1079,7 @@ describe('Owner: passphrase and alerts', () => {
     const cookie = await login();
     const c = await request(app).post('/api/draws').set('Cookie', cookie).send({ name: 'Mine', ownerName: 'M', inviteMode: 'strict' });
     const adminToken = c.body.adminToken;
+    await allowSms();
     sendSms.mockRejectedValueOnce(new Error('boom'));
     await addViaAdmin(adminToken, 'Alice', '+41791000001');
     await addViaAdmin(adminToken, 'Bob', '+41791000002');
@@ -1086,7 +1101,7 @@ describe('Owner: passphrase and alerts', () => {
 // ── DEV_LOG_OTP ────────────────────────────────────────────────────────────
 
 describe('DEV_LOG_OTP (local development)', () => {
-  const OWNER = '+41790000000';
+  const OWNER = 'owner@example.ch';
 
   it('logs the organiser code instead of texting it, and never returns it', async () => {
     process.env.DEV_LOG_OTP = '1';
@@ -1094,7 +1109,7 @@ describe('DEV_LOG_OTP (local development)', () => {
     try {
       const r = await request(app).post('/api/owner/otp/request').send({ phone: OWNER });
       expect(r.status).toBe(200);
-      expect(sendSms).not.toHaveBeenCalled();
+      expect(sendEmail).not.toHaveBeenCalled();
       expect(JSON.stringify(r.body)).not.toMatch(/\d{6}/);
 
       const logged = log.mock.calls.map(c => c.join(' ')).find(l => l.includes('[DEV_LOG_OTP]'));
@@ -1113,7 +1128,7 @@ describe('DEV_LOG_OTP (local development)', () => {
     process.env.NODE_ENV = 'production';
     try {
       await request(app).post('/api/owner/otp/request').send({ phone: OWNER });
-      expect(sendSms).toHaveBeenCalledOnce();
+      expect(sendEmail).toHaveBeenCalledOnce();
     } finally {
       process.env.NODE_ENV = prevEnv;
       delete process.env.DEV_LOG_OTP;
@@ -1124,7 +1139,7 @@ describe('DEV_LOG_OTP (local development)', () => {
 // ── One login for organisers and participants ──────────────────────────────
 
 describe('Unified login: my-draws for organisers and participants', () => {
-  const ORGANISER = '+41790000000';
+  const ORGANISER = 'marco@example.ch';
 
   async function loginAs(phone) {
     const r1 = await request(app).post('/api/owner/otp/request').send({ phone });
@@ -1139,6 +1154,7 @@ describe('Unified login: my-draws for organisers and participants', () => {
   async function organisedRound(inviteMode = 'relaxed') {
     const cookie = await loginAs(ORGANISER);
     const c = await request(app).post('/api/draws').set('Cookie', cookie).send({ name: 'Familie', ownerName: 'Marco', inviteMode });
+    await allowSms();
     return { cookie, adminToken: c.body.adminToken };
   }
 
@@ -1207,6 +1223,7 @@ describe('Unified login: my-draws for organisers and participants', () => {
     const { adminToken } = await organisedRound();
     await addViaAdmin(adminToken, 'Anna', '+41791000001');
     const other = await request(app).post('/api/draws').set('Cookie', await organiserCookie()).send({ name: 'Büro', ownerName: 'X' });
+    await allowSms();
     await addViaAdmin(other.body.adminToken, 'Bob', '+41791000009');
 
     const cookie = await loginAs('+41791000001');
@@ -1374,7 +1391,7 @@ describe('Round sign-in links', () => {
     const owner = await request(app).get(`/api/r/${slug}/admin`).set('Cookie', await organiserCookie());
     expect(owner.body.adminToken).toBe(adminToken);
 
-    const stranger = await organiserCookie('+41700000002');
+    const stranger = await organiserCookie('stranger@example.ch');
     expect((await request(app).get(`/api/r/${slug}/admin`).set('Cookie', stranger)).status).toBe(403);
     expect((await request(app).get(`/api/r/${slug}/admin`)).status).toBe(401);
     // An owner who doesn't take part still gets the round (to be sent on to admin).

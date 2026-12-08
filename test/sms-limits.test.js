@@ -106,7 +106,7 @@ describe('clientIp', () => {
 
 describe('through the app', () => {
   async function strictRound() {
-    await db.execute("INSERT INTO draws (id, name, slug, admin_token, owner_name, invite_mode) VALUES (1, 'R', 'slug', 'admin', 'O', 'strict')");
+    await db.execute("INSERT INTO draws (sms_allowed, id, name, slug, admin_token, owner_name, invite_mode) VALUES (1, 1, 'R', 'slug', 'admin', 'O', 'strict')");
     const r = await request(app).post('/api/admin/admin/participants').send({ name: 'Alice', phone: PHONE });
     return r.body;
   }
@@ -130,7 +130,7 @@ describe('through the app', () => {
   });
 
   it('a draw over the limit is saved, and lists who got no SMS', async () => {
-    await db.execute("INSERT INTO draws (id, name, slug, admin_token, owner_name) VALUES (1, 'R', 'slug', 'admin', 'O')");
+    await db.execute("INSERT INTO draws (sms_allowed, id, name, slug, admin_token, owner_name) VALUES (1, 1, 'R', 'slug', 'admin', 'O')");
     for (const n of [1, 2, 3]) {
       await db.execute({
         sql: "INSERT INTO participants (draw_id, name, phone, token, token_expires_at) VALUES (1, 'P', ?, ?, '2099-01-01')",
@@ -145,7 +145,14 @@ describe('through the app', () => {
     expect((await db.execute('SELECT * FROM assignments')).rows).toHaveLength(3);
   });
 
+  // A number gets login codes by SMS only if it is in a round that may send SMS.
+  const inSmsRound = async () => {
+    await db.execute("INSERT INTO draws (sms_allowed, id, name, slug, admin_token, owner_name) VALUES (1, 1, 'R', 'slug', 'admin', 'O')");
+    await db.execute({ sql: "INSERT INTO participants (draw_id, name, phone, token, token_expires_at) VALUES (1, 'P', ?, 't', '2099-01-01')", args: [PHONE] });
+  };
+
   it('says when to try again', async () => {
+    await inSmsRound();
     for (let i = 0; i < 10; i++) {
       await take('otp');
       if (i < 9) await passTime(11);
@@ -158,6 +165,7 @@ describe('through the app', () => {
   });
 
   it('login codes stop at 3', async () => {
+    await inSmsRound();
     const ask = () => request(app).post('/api/owner/otp/request').send({ phone: PHONE });
     for (let i = 0; i < 3; i++) expect((await ask()).status).toBe(200);
     expect((await ask()).status).toBe(429);

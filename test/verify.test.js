@@ -10,6 +10,8 @@ const { sendSms } = await import('../src/sms.js');
 const { default: app } = await import('../src/app.js');
 
 const PHONE = '+41791000001';
+// Someone who isn't in a round that may send SMS logs in by email.
+const EMAIL = 'me@example.ch';
 const ADMIN = '+41700000000';
 
 beforeAll(initDb);
@@ -23,8 +25,8 @@ beforeEach(async () => {
 // A round with a join link ending in /slug
 const round = async ({ mode = 'relaxed', test = 0, auto = 0 } = {}) => {
   await db.execute({
-    sql: `INSERT INTO draws (id, name, slug, admin_token, owner_name, invite_mode, is_test, auto_draw, has_join_links)
-          VALUES (1, 'R', 'slug', 'admin', 'O', ?, ?, ?, 1)`,
+    sql: `INSERT INTO draws (sms_allowed, id, name, slug, admin_token, owner_name, invite_mode, is_test, auto_draw, has_join_links)
+          VALUES (1, 1, 'R', 'slug', 'admin', 'O', ?, ?, ?, 1)`,
     args: [mode, test, auto],
   });
   if (mode !== 'strict') {
@@ -82,8 +84,8 @@ describe('joining by link', () => {
 
   it('adds a person once, even when sent twice at once', async () => {
     await round();
-    const cookie = await login(PHONE);
-    const r = await Promise.all([join(undefined, PHONE, cookie), join(undefined, PHONE, cookie), join(undefined, PHONE, cookie)]);
+    const cookie = await login(EMAIL);
+    const r = await Promise.all([join(undefined, EMAIL, cookie), join(undefined, EMAIL, cookie), join(undefined, EMAIL, cookie)]);
     expect(r.filter(x => x.status === 200)).toHaveLength(1);
     expect(await people()).toHaveLength(1);
   });
@@ -181,8 +183,11 @@ describe("This isn't me", () => {
     await add('Anna');
     await post('/api/r/slug/decline', {}, await openLink());
     await db.execute('DELETE FROM sms_slots');
+    // Their number is also in another round that may send SMS, so they can log in with it.
+    await db.execute("INSERT INTO draws (sms_allowed, id, name, slug, admin_token, owner_name) VALUES (1, 2, 'B', 'b', 'adminB', 'B')");
+    await db.execute({ sql: "INSERT INTO participants (draw_id, name, phone, token, token_expires_at) VALUES (2, 'Me', ?, 'tb', '2099-01-01')", args: [PHONE] });
     expect((await join(undefined, PHONE, await login(PHONE))).status).toBe(200);
-    expect(await people()).toMatchObject([{ name: 'Me', status: 'confirmed' }]);
+    expect((await people()).filter(p => p.draw_id === 1)).toMatchObject([{ name: 'Me', status: 'confirmed' }]);
   });
 });
 
@@ -233,7 +238,7 @@ describe('join links', () => {
   };
 
   it('are listed by how many people received codes, under their name or number', async () => {
-    await db.execute("INSERT INTO draws (id, name, slug, admin_token, owner_name, has_join_links) VALUES (1, 'R', 'slug', 'admin', 'O', 1)");
+    await db.execute("INSERT INTO draws (sms_allowed, id, name, slug, admin_token, owner_name, has_join_links) VALUES (1, 1, 'R', 'slug', 'admin', 'O', 1)");
     const a = await create('  Family chat '); const b = await create(); await create('x'.repeat(60));
     const ask = (l, n) => post(`/api/draws/${key(l.url)}/join/code`, { name: 'Me', phone: `+4179100000${n}` });
     await ask(a, 4); await ask(a, 5); await ask(a, 5); await ask(a, 6); // one of them twice
@@ -290,8 +295,8 @@ describe('join links', () => {
   it('removing someone names the link they joined with, if it still works, and counts them', async () => {
     await round();
     const { url, id } = await create('Chat');
-    await enter(key(url), 'Anna', '+41791000002');
-    await enter(key(url), 'Bea', '+41791000003');
+    await enter(key(url), 'Anna', 'anna@example.ch');
+    await enter(key(url), 'Bea', 'bea@example.ch');
     expect(await remove('Anna')).toEqual({ id, number: 2, name: 'Chat' });
     let link = (await admin()).joinLinks.find(l => l.id === id);
     expect([link.joins, link.removed]).toEqual([2, 1]);
@@ -303,7 +308,7 @@ describe('join links', () => {
 
   it('removing someone names no link when it expired or they never used one', async () => {
     await round();
-    await enter('slug', 'Anna', '+41791000002');
+    await enter('slug', 'Anna', 'anna@example.ch');
     await expire(1);
     expect(await remove('Anna')).toBeNull();
     await post('/api/admin/admin/participants', { name: 'Bea', phone: '+41791000003' });
@@ -320,8 +325,8 @@ describe('join links', () => {
 
   it('a removal sent twice, or by another organiser, counts nothing extra', async () => {
     await round();
-    await db.execute("INSERT INTO draws (id, name, slug, admin_token, owner_name) VALUES (2, 'B', 'b', 'adminB', 'B')");
-    await enter('slug', 'Anna', '+41791000002');
+    await db.execute("INSERT INTO draws (sms_allowed, id, name, slug, admin_token, owner_name) VALUES (1, 2, 'B', 'b', 'adminB', 'B')");
+    await enter('slug', 'Anna', 'anna@example.ch');
     const { id } = (await people())[0];
     expect((await request(app).delete(`/api/admin/adminB/participants/${id}`)).body.link).toBeNull();
     expect((await admin()).joinLinks[0].removed).toBe(0);
@@ -335,7 +340,7 @@ describe('join links', () => {
     expect((await open(slug)).body.code).toBe('link_expired');
     expect((await open(`${slug}/participants`)).status).toBe(404);
     expect((await post(`/api/draws/${slug}/join/code`, { name: 'Me', phone: PHONE })).status).toBe(404);
-    expect((await post(`/api/draws/${slug}/join`, { name: 'Me', phone: PHONE }, await login(PHONE))).status).toBe(404);
+    expect((await post(`/api/draws/${slug}/join`, { name: 'Me', email: EMAIL }, await login(EMAIL))).status).toBe(404);
   });
 
   it('an expired one stops everything, but a code just received still works for 15 minutes', async () => {
@@ -370,7 +375,7 @@ describe('join links', () => {
 
   it('belong to their organiser', async () => {
     await round();
-    await db.execute("INSERT INTO draws (id, name, slug, admin_token, owner_name) VALUES (2, 'B', 'b', 'adminB', 'B')");
+    await db.execute("INSERT INTO draws (sms_allowed, id, name, slug, admin_token, owner_name) VALUES (1, 2, 'B', 'b', 'adminB', 'B')");
     const { id } = (await admin()).joinLinks[0];
     await request(app).delete(`/api/admin/adminB/join-links/${id}`);
     await request(app).delete('/api/admin/adminB/join-links');
@@ -445,7 +450,7 @@ describe('stuck while joining', () => {
   it('belongs to one round: another organiser cannot remove it', async () => {
     await round();
     await stuck();
-    await db.execute("INSERT INTO draws (id, name, slug, admin_token, owner_name) VALUES (2, 'B', 'b', 'adminB', 'B')");
+    await db.execute("INSERT INTO draws (sms_allowed, id, name, slug, admin_token, owner_name) VALUES (1, 2, 'B', 'b', 'adminB', 'B')");
     await request(app).delete(`/api/admin/adminB/join-issues/${(await issues())[0].id}`);
     expect(await issues()).toHaveLength(1);
   });
@@ -504,14 +509,17 @@ describe('app admins', () => {
   const create = async (phone) => post('/api/draws', { name: 'T', ownerName: 'O', isTest: true }, await login(phone));
   it('alone can create test rounds, whatever the page shows', async () => {
     expect((await create(ADMIN)).status).toBe(200);
-    expect((await create(PHONE)).status).toBe(403);
+    expect((await create(EMAIL)).status).toBe(403);
     const me = async (phone) => (await request(app).get('/api/my-draws').set('Cookie', await login(phone))).body.isAppAdmin;
     expect(await me(ADMIN)).toBe(true);
-    expect(await me(PHONE)).toBe(false);
+    expect(await me(EMAIL)).toBe(false);
   });
 
   it('are nobody when the list is empty', async () => {
     const prev = process.env.ADMIN_PHONES;
+    // The former admin's number is in a round that may send SMS, so it can still log in.
+    await db.execute("INSERT INTO draws (sms_allowed, id, name, slug, admin_token, owner_name) VALUES (1, 9, 'S', 's9', 'admin9', 'S')");
+    await db.execute({ sql: "INSERT INTO participants (draw_id, name, phone, token, token_expires_at) VALUES (9, 'A', ?, 't9', '2099-01-01')", args: [ADMIN] });
     try {
       for (const v of [undefined, '', ' , ']) {
         await db.execute('DELETE FROM sms_slots');

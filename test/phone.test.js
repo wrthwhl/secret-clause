@@ -22,7 +22,7 @@ beforeEach(async () => {
 
 const round = async (id = 1, { mode = 'relaxed', test = 0, owner = null } = {}) => {
   await db.execute({
-    sql: "INSERT INTO draws (id, name, slug, admin_token, owner_name, invite_mode, is_test, owner_phone, has_join_links) VALUES (?, 'R', ?, ?, 'O', ?, ?, ?, 1)",
+    sql: "INSERT INTO draws (sms_allowed, id, name, slug, admin_token, owner_name, invite_mode, is_test, owner_phone, has_join_links) VALUES (1, ?, 'R', ?, ?, 'O', ?, ?, ?, 1)",
     args: [id, `slug${id}`, `admin${id}`, mode, test, owner],
   });
   await db.execute({ sql: "INSERT INTO join_links (draw_id, number, hash, expires_at) VALUES (?, 1, ?, '2099-01-01T00:00:00Z')", args: [id, linkHash(`slug${id}`)] });

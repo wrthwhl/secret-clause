@@ -20,3 +20,10 @@ export function maskPhone(phone) {
   const length = /^[17]/.test(digits) ? 1 : TWO_DIGIT_CODES.has(digits.slice(0, 2)) ? 2 : 3;
   return `+${digits.slice(0, length)} ${HIDDEN} ${digits.slice(-2)}`;
 }
+
+// "anna@example.ch" → "a***@***": the domain can name a person or a family too. Phone numbers as maskPhone.
+export function maskAddress(address) {
+  const a = String(address ?? '');
+  if (!a.includes('@')) return maskPhone(a);
+  return /^\p{L}/u.test(a) ? `${[...a][0]}${HIDDEN}@${HIDDEN}` : `${HIDDEN}@${HIDDEN}`;
+}

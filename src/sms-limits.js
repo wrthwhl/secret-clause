@@ -1,8 +1,9 @@
 import { BlockList, isIP } from 'net';
 import { db } from './db.js';
-import { normalisePhone } from '../public/phone.js';
+import { normaliseAddress, isEmail } from '../public/address.js';
 
-// Every SMS asks for a slot here first. Slots live in the database, because serverless instances share no memory.
+// Every SMS and every email asks for a slot here first. Slots live in the database, because serverless instances
+// share no memory. The table is still called sms_slots; its phone column holds the address, phone or email.
 
 const DEFAULT_DAILY_LIMIT = 300;
 
@@ -11,6 +12,17 @@ export function dailyLimit(env = process.env) {
   const n = Number.parseInt(env.SMS_DAILY_LIMIT, 10);
   return Number.isInteger(n) && n >= 0 ? n : DEFAULT_DAILY_LIMIT;
 }
+
+// The same for email, counted apart so emails never use up the SMS budget or the other way round.
+// The default is Resend's free daily allowance. EMAIL_DAILY_LIMIT=0 stops all email.
+const DEFAULT_EMAIL_DAILY_LIMIT = 100;
+export function emailDailyLimit(env = process.env) {
+  const n = Number.parseInt(env.EMAIL_DAILY_LIMIT, 10);
+  return Number.isInteger(n) && n >= 0 ? n : DEFAULT_EMAIL_DAILY_LIMIT;
+}
+
+// SQL: whether a slot is for an email address. Phone keys hold digits only, so they never have an @.
+const EMAIL_SLOT = "phone LIKE '%@%'";
 
 // Anyone can trigger these without being signed in, so they also count per IP address.
 const PUBLIC_EVENTS = ['otp', 'check_invite'];
@@ -45,9 +57,10 @@ export class SmsLimitError extends Error {
   constructor({ daily = false, codes = false } = {}) { super('Could not send SMS.'); Object.assign(this, { daily, codes }); }
 }
 
-// One key per phone, so spelling can't get around a limit.
-export function phoneKey(phone) {
-  return normalisePhone(phone).replace(/\D/g, '');
+// One key per address, so spelling can't get around a limit: digits only for a phone, the tidied-up email address.
+export function phoneKey(address) {
+  const a = normaliseAddress(address);
+  return isEmail(a) ? a : a.replace(/\D/g, '');
 }
 
 // https://www.cloudflare.com/ips/
@@ -86,7 +99,10 @@ export async function takeSmsSlot(event, { phone, drawId = null, ip = null, link
   };
   const oneOf = (events) => `event IN (${events.map(e => `'${e}'`).join(', ')})`;
 
-  limit(dailyLimit(), '-1 day', `event <> '${REFUSED}'`);
+  const email = isEmail(key);
+  const channel = email ? EMAIL_SLOT : `NOT ${EMAIL_SLOT}`;
+  const appLimit = email ? emailDailyLimit() : dailyLimit();
+  limit(appLimit, '-1 day', `event <> '${REFUSED}' AND ${channel}`);
   if (event === 'otp') {
     limit(3, '-10 minutes', "event = 'otp' AND phone = ?", key);
     limit(10, '-1 day', "event = 'otp' AND phone = ?", key);
@@ -105,12 +121,12 @@ export async function takeSmsSlot(event, { phone, drawId = null, ip = null, link
   });
   if (!rowsAffected) {
     const { rows: [n] } = await db.execute({
-      sql: `SELECT COALESCE(SUM(event <> '${REFUSED}'), 0) AS total, COALESCE(SUM(event = 'otp' AND phone = ?), 0) AS codes
+      sql: `SELECT COALESCE(SUM(event <> '${REFUSED}' AND ${channel}), 0) AS total, COALESCE(SUM(event = 'otp' AND phone = ?), 0) AS codes
             FROM sms_slots WHERE created_at > datetime('now', '-1 day')`,
       args: [key],
     });
     const codes = event === 'otp' && Number(n.codes) >= 10;
-    const daily = codes || Number(n.total) >= dailyLimit();
+    const daily = codes || Number(n.total) >= appLimit;
     // Only the number's and the address's own limits say something about the link, not the app's.
     if (linkId && (codes || !daily)) await noteRefused(key, linkId);
     throw new SmsLimitError({ daily, codes });

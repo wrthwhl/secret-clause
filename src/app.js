@@ -8,9 +8,10 @@ import { db, tokenExpiry, linkHash } from './db.js';
 import { nanoid } from 'nanoid';
 import { drawAssignments, isValidDraw } from './draw.js';
 import { sendSms, deliveryStatus, RELEASE_CHECK_MESSAGE, assignmentMessage, otpMessage, inviteMessage, addedMessage } from './sms.js';
-import { normalisePhone, isValidPhone } from '../public/phone.js';
+import { normaliseAddress, isValidAddress, isEmail } from '../public/address.js';
+import { sendEmail, otpEmail, inviteEmail, assignmentEmail } from './email.js';
 import { takeSmsSlot, clientIp, SmsLimitError, unlinkSmsSlot, linkCounts } from './sms-limits.js';
-import { maskName, maskPhone } from './mask.js';
+import { maskName, maskAddress } from './mask.js';
 
 const app = express();
 const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
@@ -28,11 +29,39 @@ async function logSms(participantId, event, status, error = null) {
   }
 }
 
-// Sends an SMS to a participant and records the outcome; rethrows on failure. A message stopped by a limit is
+// SMS needs two switches: SMS_ENABLED=1 for the whole app (off when unset), and the round's sms_allowed, which an
+// app admin turns on. Email always works. Columns named phone hold the address: a phone number or an email address.
+const smsEnabled = () => process.env.SMS_ENABLED === '1';
+const smsOn = (draw) => smsEnabled() && !!draw?.sms_allowed;
+
+class SmsOffError extends Error {
+  constructor() { super('SMS is off for this round.'); }
+}
+
+// Only languages the emails exist in; anything else is unknown (NULL), and the emails fall back to German.
+const cleanLang = (lang) => (['de', 'en'].includes(lang) ? lang : null);
+
+// The messages, as SMS and as email. The SMS are German only.
+const messages = {
+  invite: (draw, acceptUrl, lang) => ({
+    sms: inviteMessage(draw.owner_name, draw.name, acceptUrl), email: inviteEmail(draw.owner_name, draw.name, acceptUrl, lang),
+  }),
+  assignment: (draw, viewUrl, lang) => ({ sms: assignmentMessage(draw.name, viewUrl), email: assignmentEmail(draw.name, viewUrl, lang) }),
+  otp: (code, lang) => ({ sms: otpMessage(code), email: otpEmail(code, lang) }),
+};
+
+// Sends a message to an address, by email or SMS. Callers check first that SMS is allowed.
+const deliver = (address, message) => (isEmail(address) ? sendEmail(address, message.email) : sendSms(address, message.sms));
+
+// Sends a message to a participant and records the outcome; rethrows on failure. A message stopped by a limit is
 // recorded only if it's one the person hasn't had yet: a blocked resend must not look like a lost message.
-async function sendToParticipant(participant, body, event, ip = null) {
+async function sendToParticipant(draw, participant, message, event, ip = null) {
   const { id, phone, draw_id: drawId } = participant;
   if (await isBlocked(drawId, phone)) throw new SmsLimitError();
+  if (!isEmail(phone) && !smsOn(draw)) {
+    await logSms(id, event, 'failed', 'SMS is off for this round.');
+    throw new SmsOffError();
+  }
   try {
     await takeSmsSlot(event, { phone, drawId, ip });
   } catch (err) {
@@ -41,9 +70,9 @@ async function sendToParticipant(participant, body, event, ip = null) {
     throw err;
   }
   try {
-    await sendSms(phone, body);
+    await deliver(phone, message);
   } catch (err) {
-    console.error('SMS error:', err.code ?? '', err.message);
+    console.error(isEmail(phone) ? 'Email error:' : 'SMS error:', err.code ?? '', err.message);
     // Twilio errors carry a numeric code (e.g. 21608 = trial account, unverified number).
     const reason = `${err.code ? `${err.code}: ` : ''}${err.message || 'Unknown error'}`.slice(0, 300);
     await logSms(id, event, 'failed', reason);
@@ -52,8 +81,8 @@ async function sendToParticipant(participant, body, event, ip = null) {
   await logSms(id, event, 'sent');
 }
 
-// Over a limit, the answer is 429 ("not now"); any other failure is a 500.
-const smsStatus = (err) => (err instanceof SmsLimitError ? 429 : 500);
+// Over a limit, the answer is 429 ("not now"); SMS switched off is 409; any other failure is a 500.
+const smsStatus = (err) => (err instanceof SmsLimitError ? 429 : err instanceof SmsOffError ? 409 : 500);
 
 async function isBlocked(drawId, phone) {
   const { rows } = await db.execute({ sql: 'SELECT 1 FROM sms_blocks WHERE draw_id = ? AND phone = ?', args: [drawId, phone] });
@@ -61,9 +90,17 @@ async function isBlocked(drawId, phone) {
 }
 
 const invalidPhone = (res) => res.status(400).json({ error: 'Please check the phone number.', code: 'invalid_phone' });
+const invalidAddress = (res, address) => (isEmail(address)
+  ? res.status(400).json({ error: 'Please check the email address.', code: 'invalid_email' })
+  : invalidPhone(res));
+const smsOff = (res) => res.status(409).json({ error: 'Please use an email address.', code: 'sms_off' });
 
-// App admins: the phones in ADMIN_PHONES (comma-separated), with a full login. Nobody if it isn't set.
-const adminPhones = () => (process.env.ADMIN_PHONES ?? '').split(',').filter(p => p.trim()).map(normalisePhone);
+// The address in a request: an email address or a phone number, as `email` or `phone` (empty if neither).
+const addressOf = (body) => normaliseAddress(String(body?.email || body?.phone || '').trim());
+
+// App admins: the addresses in ADMIN_PHONES (comma-separated phone numbers or email addresses), with a full login.
+// Nobody if it isn't set.
+const adminPhones = () => (process.env.ADMIN_PHONES ?? '').split(',').filter(p => p.trim()).map(normaliseAddress);
 const isAppAdmin = (phone) => !!phone && adminPhones().includes(phone);
 
 // Test rounds print their messages instead of sending them. The live site gets a line built from the fields
@@ -75,7 +112,7 @@ function testLog(message, { event, roundId, participant, receiver, organiser, ha
   console.log(`[TEST] ${[
     `${event}: round ${Number(roundId)}`,
     `participant ${Number(participant.id)}`,
-    `to ${maskName(participant.name)} (${maskPhone(participant.phone)})`,
+    `to ${maskName(participant.name)} (${maskAddress(participant.phone)})`,
     receiver !== undefined && `receiver ${maskName(receiver)}`,
     organiser !== undefined && `from ${maskName(organiser)}`,
     hasTitle && 'title [hidden]',
@@ -91,6 +128,16 @@ async function ownsADraw(phone) {
 
 async function isParticipantAnywhere(phone) {
   const { rows } = await db.execute({ sql: "SELECT 1 FROM participants WHERE phone = ? AND status <> 'declined' LIMIT 1", args: [phone] });
+  return rows.length > 0;
+}
+
+// Whether a phone organises or takes part in a round that may send SMS.
+async function inSmsRound(phone) {
+  const { rows } = await db.execute({
+    sql: `SELECT 1 FROM draws d WHERE d.sms_allowed = 1 AND (d.owner_phone = ? OR EXISTS (
+            SELECT 1 FROM participants p WHERE p.draw_id = d.id AND p.phone = ? AND p.status <> 'declined')) LIMIT 1`,
+    args: [phone, phone],
+  });
   return rows.length > 0;
 }
 
@@ -283,15 +330,15 @@ async function runDraw(draw, { auto = false } = {}) {
     const giver = participantMap[giverId];
     const receiver = participantMap[receiverId];
     const viewUrl = `${BASE_URL}/view/${giver.token}`;
-    const msg = assignmentMessage(draw.name, roundLink(draw.slug, giver.token));
+    const msg = messages.assignment(draw, roundLink(draw.slug, giver.token), giver.lang);
 
     if (draw.is_test) {
       testResults.push({ giver: giver.name, receiver: receiver.name, viewUrl });
-      testLog(`SMS to ${giver.name} (${giver.phone}): ${msg}`,
+      testLog(`Message to ${giver.name} (${giver.phone}): ${isEmail(giver.phone) ? msg.email.text : msg.sms}`,
         { event: 'assignment', roundId: draw.id, participant: giver, receiver: receiver.name, hasLink: true });
     } else {
       try {
-        await sendToParticipant(giver, msg, 'assignment');
+        await sendToParticipant(draw, giver, msg, 'assignment');
       } catch (err) {
         errors.push({ id: giver.id, name: giver.name, error: err.message });
       }
@@ -444,6 +491,11 @@ app.get('/api/admin/:token', async (req, res) => {
     participants: participants.map(p => ({ id: p.id, name: p.name, phone: p.phone, status: p.status, joined_at: p.joined_at, smsLog: smsLogByParticipant[p.id] || [] })),
     joinIssues: draw.drawn_at ? [] : joinIssues.map(i => ({ ...i })),
     testLog: testResults,
+    // sms: whether this round sends SMS now; smsAllowed: its own switch, which app admins can change.
+    sms: smsOn(draw),
+    smsAllowed: !!draw.sms_allowed,
+    smsEnabled: smsEnabled(),
+    isAppAdmin: isAppAdmin(sessionPhone),
     loggedIn: !!sessionPhone,
     myViewUrl: mine ? roundUrl(draw.slug) : null,
     myName: mine?.name ?? null,
@@ -458,13 +510,15 @@ app.post('/api/admin/:token/participants', async (req, res) => {
   const draw = rows[0];
   if (draw.drawn_at) return res.status(409).json({ error: 'Draw already completed.' });
 
-  const { phone } = req.body;
+  const normalised = addressOf(req.body);
   const name = cleanName(req.body.name, 40);
-  if (!name?.trim() || !phone?.trim()) {
+  if (!name?.trim() || !normalised) {
     return res.status(400).json({ error: 'Name and phone number are required.' });
   }
-  const normalised = normalisePhone(phone);
-  if (!isValidPhone(normalised)) return invalidPhone(res);
+  if (!isValidAddress(normalised)) return invalidAddress(res, normalised);
+  if (!isEmail(normalised) && !smsOn(draw) && !draw.is_test) return smsOff(res);
+  // Someone the organiser adds gets the organiser's language until they use the site themselves.
+  const lang = cleanLang(req.body.lang);
 
   if (!draw.is_test) {
     const { rows: existing } = await db.execute({
@@ -483,8 +537,8 @@ app.post('/api/admin/:token/participants', async (req, res) => {
     const blocked = await isBlocked(draw.id, normalised);
     const invToken = nanoid(32);
     const insertResult = await db.execute({
-      sql: 'INSERT INTO participants (draw_id, name, phone, token, invite_token, status, token_expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      args: [draw.id, name.trim(), normalised, participantToken, invToken, blocked ? 'declined' : 'pending', expiry],
+      sql: 'INSERT INTO participants (draw_id, name, phone, token, invite_token, status, token_expires_at, lang) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      args: [draw.id, name.trim(), normalised, participantToken, invToken, blocked ? 'declined' : 'pending', expiry, lang],
     });
     const newId = Number(insertResult.lastInsertRowid);
     const acceptUrl = roundLink(draw.slug, participantToken);
@@ -493,14 +547,14 @@ app.post('/api/admin/:token/participants', async (req, res) => {
       testLog(`Invite SMS to ${name} (${normalised}): ${inviteMessage(draw.owner_name, draw.name, acceptUrl)}`,
         { event: 'invite', roundId: draw.id, participant: { id: newId, name, phone: normalised }, organiser: draw.owner_name, hasTitle: true, hasLink: true });
     } else {
-      try { await sendToParticipant({ id: newId, phone: normalised, draw_id: draw.id }, inviteMessage(draw.owner_name, draw.name, acceptUrl), 'invite'); }
+      try { await sendToParticipant(draw, { id: newId, phone: normalised, draw_id: draw.id }, messages.invite(draw, acceptUrl, lang), 'invite'); }
       catch { smsFailed = true; }
     }
     res.json({ success: true, status: blocked ? 'declined' : 'pending', smsFailed });
   } else {
     const { lastInsertRowid } = await db.execute({
-      sql: 'INSERT INTO participants (draw_id, name, phone, token, status, token_expires_at) VALUES (?, ?, ?, ?, ?, ?)',
-      args: [draw.id, name.trim(), normalised, participantToken, 'confirmed', expiry],
+      sql: 'INSERT INTO participants (draw_id, name, phone, token, status, token_expires_at, lang) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      args: [draw.id, name.trim(), normalised, participantToken, 'confirmed', expiry, lang],
     });
     testLog(`Added SMS to ${name} (${normalised}): ${addedMessage(draw.owner_name, draw.name)}`,
       { event: 'added', roundId: draw.id, participant: { id: lastInsertRowid, name, phone: normalised }, organiser: draw.owner_name, hasTitle: true });
@@ -557,7 +611,7 @@ app.post('/api/admin/:token/participants/:id/notify', async (req, res) => {
     testLog(`Resend assignment to ${p.name}: ${assignmentMessage(draw.name, viewUrl)}`,
       { event: 'resend assignment', roundId: draw.id, participant: p, receiver: p.receiver_name, hasLink: true });
   } else {
-    try { await sendToParticipant(p, assignmentMessage(draw.name, viewUrl), 'assignment_resent'); }
+    try { await sendToParticipant(draw, p, messages.assignment(draw, viewUrl, p.lang), 'assignment_resent'); }
     catch (err) { return res.status(smsStatus(err)).json({ error: 'Could not send SMS.' }); }
   }
   res.json({ success: true });
@@ -581,7 +635,7 @@ app.post('/api/admin/:token/participants/:id/resend', async (req, res) => {
     testLog(`Resend invite to ${participant.name} (${participant.phone}): ${inviteMessage(draw.owner_name, draw.name, acceptUrl)}`,
       { event: 'resend invite', roundId: draw.id, participant, organiser: draw.owner_name, hasTitle: true, hasLink: true });
   } else {
-    try { await sendToParticipant(participant, inviteMessage(draw.owner_name, draw.name, acceptUrl), 'invite_resent'); }
+    try { await sendToParticipant(draw, participant, messages.invite(draw, acceptUrl, participant.lang), 'invite_resent'); }
     catch (err) { return res.status(smsStatus(err)).json({ error: 'Could not send SMS.' }); }
   }
   res.json({ success: true });
@@ -645,6 +699,19 @@ app.post('/api/admin/:token/auto-draw', async (req, res) => {
   res.json({ success: true, autoDraw: true });
 });
 
+// App admins switch SMS on or off for a round. Turning it off doesn't touch anyone already in the round:
+// their messages fail and the organiser sees that, as with any failed SMS.
+app.post('/api/admin/:token/sms', async (req, res) => {
+  if (!isAppAdmin(await getSessionPhone(req))) return res.status(403).json({ error: 'Only app admins can change this.' });
+  const { allowed } = req.body;
+  if (typeof allowed !== 'boolean') return res.status(400).json({ error: 'allowed must be true or false.' });
+  const { rowsAffected } = await db.execute({
+    sql: 'UPDATE draws SET sms_allowed = ? WHERE admin_token = ?', args: [allowed ? 1 : 0, req.params.token],
+  });
+  if (!rowsAffected) return res.status(404).json({ error: 'Draw not found.' });
+  res.json({ success: true, smsAllowed: allowed });
+});
+
 app.post('/api/admin/:token/draw', async (req, res) => {
   const { rows } = await db.execute({ sql: 'SELECT * FROM draws WHERE admin_token = ?', args: [req.params.token] });
   if (!rows.length) return res.status(404).json({ error: 'Draw not found.' });
@@ -665,7 +732,7 @@ app.get('/api/draws/:slug', async (req, res) => {
     await db.execute({ sql: 'UPDATE join_links SET visits = visits + 1 WHERE id = ?', args: [draw.link_id] });
   }
   const { name, slug, owner_name, is_test, invite_mode, drawn_at } = draw;
-  res.json({ name, slug, owner_name, is_test, invite_mode, drawn_at });
+  res.json({ name, slug, owner_name, is_test, invite_mode, drawn_at, sms: smsOn(draw) });
 });
 
 app.get('/api/draws/:slug/participants', async (req, res) => {
@@ -683,10 +750,9 @@ app.post('/api/draws/:slug/check-invite', async (req, res) => {
   if (!draw) return linkExpired(res);
   if (draw.invite_mode !== 'strict') return res.status(400).json({ error: 'Not a strict-mode draw.' });
 
-  const { phone } = req.body;
-  if (!phone?.trim()) return res.status(400).json({ error: 'Phone required.' });
-  const normalised = normalisePhone(phone);
-  if (!isValidPhone(normalised)) return invalidPhone(res);
+  const normalised = addressOf(req.body);
+  if (!normalised) return res.status(400).json({ error: 'Phone required.' });
+  if (!isValidAddress(normalised)) return invalidAddress(res, normalised);
 
   const { rows } = await db.execute({
     sql: 'SELECT * FROM participants WHERE draw_id = ? AND phone = ?',
@@ -703,7 +769,7 @@ app.post('/api/draws/:slug/check-invite', async (req, res) => {
     testLog(`check-invite resend to ${participant.name} (${normalised}): ${inviteMessage(draw.owner_name, draw.name, acceptUrl)}`,
       { event: 'resend invite (check-invite)', roundId: draw.id, participant, organiser: draw.owner_name, hasTitle: true, hasLink: true });
   } else {
-    try { await sendToParticipant(participant, inviteMessage(draw.owner_name, draw.name, acceptUrl), 'check_invite', clientIp(req)); }
+    try { await sendToParticipant(draw, participant, messages.invite(draw, acceptUrl, participant.lang), 'check_invite', clientIp(req)); }
     catch (err) { return res.status(smsStatus(err)).json({ error: 'Could not send SMS.' }); }
   }
   return res.json({ status: 'sent' });
@@ -716,11 +782,12 @@ async function joinChecks(req, res, graceMs = 0) {
   if (draw.drawn_at) return void res.status(409).json({ error: 'This draw has already happened.' });
   if (draw.invite_mode === 'strict') return void res.status(403).json({ error: 'This draw is by invitation only.' });
 
-  const { phone } = req.body;
+  const normalised = addressOf(req.body);
   const name = cleanName(req.body.name, 40);
-  if (!name?.trim() || !phone?.trim()) return void res.status(400).json({ error: 'Name and phone number are required.' });
-  const normalised = normalisePhone(phone);
-  if (!isValidPhone(normalised)) return void invalidPhone(res);
+  if (!name?.trim() || !normalised) return void res.status(400).json({ error: 'Name and phone number are required.' });
+  if (!isValidAddress(normalised)) return void invalidAddress(res, normalised);
+  const needsSms = !isEmail(normalised) && !draw.is_test && (await getSessionPhone(req)) !== normalised;
+  if (needsSms && !smsOn(draw)) return void smsOff(res);
 
   let existing = null;
   if (!draw.is_test) {
@@ -732,7 +799,7 @@ async function joinChecks(req, res, graceMs = 0) {
     if (existing?.status === 'confirmed') return void res.status(409).json({ error: 'This phone number is already registered.' });
   }
   const needsCode = !draw.is_test && (await getSessionPhone(req)) !== normalised;
-  return { draw, name: name.trim(), phone: normalised, existing, needsCode };
+  return { draw, name: name.trim(), phone: normalised, existing, needsCode, lang: cleanLang(req.body.lang) };
 }
 
 // Shows the organiser who got stuck. The cap only stops abuse. People already in the round are on its list anyway.
@@ -762,13 +829,13 @@ app.post('/api/draws/:slug/join/code', async (req, res) => {
   // Someone with this phone asked not to be texted about this round.
   if (await isBlocked(j.draw.id, j.phone)) return res.status(429).json({ error: 'Could not send SMS.' });
   const onStuck = (reason) => noteJoinIssue(j, reason);
-  if (await sendCode(req, res, j.phone, { onStuck, linkId: j.draw.link_id })) res.json({ success: true, needsCode: true });
+  if (await sendCode(req, res, j.phone, { onStuck, linkId: j.draw.link_id, lang: j.lang })) res.json({ success: true, needsCode: true });
 });
 
 app.post('/api/draws/:slug/join', async (req, res) => {
   const j = await joinChecks(req, res, 15 * 60 * 1000); // a code they just got still works if the link expires meanwhile
   if (!j) return;
-  const { draw, name, phone, existing } = j;
+  const { draw, name, phone, existing, lang } = j;
   if (j.needsCode) {
     const { code } = req.body;
     if (typeof code !== 'string' || !(await useCode(phone, code))) return res.status(401).json({ error: 'Invalid or expired code.' });
@@ -779,19 +846,20 @@ app.post('/api/draws/:slug/join', async (req, res) => {
   if (existing) {
     // The organiser added them already. Their name stays as the organiser wrote it, unless it was someone else's.
     saved = await db.execute({
-      sql: `UPDATE participants SET status = 'confirmed', invite_token = NULL, link_id = ?, name = CASE status WHEN 'declined' THEN ? ELSE name END
+      sql: `UPDATE participants SET status = 'confirmed', invite_token = NULL, link_id = ?, name = CASE status WHEN 'declined' THEN ? ELSE name END,
+              lang = COALESCE(?, lang)
             WHERE id = ? AND status <> 'confirmed' AND EXISTS (SELECT 1 FROM draws WHERE id = ? AND drawn_at IS NULL)`,
-      args: [draw.link_id, name, existing.id, draw.id],
+      args: [draw.link_id, name, lang, existing.id, draw.id],
     });
     await db.execute({ sql: 'DELETE FROM sms_blocks WHERE draw_id = ? AND phone = ?', args: [draw.id, phone] });
   } else {
     // One statement, so joining twice at once can't add a person twice.
     saved = await db.execute({
-      sql: `INSERT INTO participants (draw_id, name, phone, token, status, token_expires_at, link_id)
-            SELECT ?, ?, ?, ?, 'confirmed', ?, ?
+      sql: `INSERT INTO participants (draw_id, name, phone, token, status, token_expires_at, link_id, lang)
+            SELECT ?, ?, ?, ?, 'confirmed', ?, ?, ?
             WHERE EXISTS (SELECT 1 FROM draws WHERE id = ? AND drawn_at IS NULL)
               AND (? OR NOT EXISTS (SELECT 1 FROM participants WHERE draw_id = ? AND phone = ?))`,
-      args: [draw.id, name, phone, nanoid(32), tokenExpiry(), draw.link_id, draw.id, draw.is_test ? 1 : 0, draw.id, phone],
+      args: [draw.id, name, phone, nanoid(32), tokenExpiry(), draw.link_id, lang, draw.id, draw.is_test ? 1 : 0, draw.id, phone],
     });
   }
   if (!saved.rowsAffected) return res.status(409).json({ error: 'This phone number is already registered.' });
@@ -870,7 +938,7 @@ app.get('/api/view/:token', async (req, res) => {
 
 // Lets organisers see that someone is stuck, at most once a day per person. Only people already in a round are listed.
 async function noteCodeLimit(phone) {
-  console.warn(`Daily login code limit reached: ${maskPhone(phone)}`);
+  console.warn(`Daily login code limit reached: ${maskAddress(phone)}`);
   try {
     for (const id of await participantIdsForLog(phone)) {
       await db.execute({
@@ -884,8 +952,9 @@ async function noteCodeLimit(phone) {
   }
 }
 
-// Texts a code that proves the phone is theirs. Answers the request itself if that fails.
-async function sendCode(req, res, normalised, { onStuck = async () => {}, linkId = null } = {}) {
+// Sends a code that proves the address is theirs, by email or SMS (callers check that SMS is allowed).
+// Answers the request itself if that fails.
+async function sendCode(req, res, normalised, { onStuck = async () => {}, linkId = null, lang = null } = {}) {
   let slot;
   try {
     slot = await takeSmsSlot('otp', { phone: normalised, ip: clientIp(req), linkId });
@@ -913,9 +982,9 @@ async function sendCode(req, res, normalised, { onStuck = async () => {}, linkId
 
   const logIds = await participantIdsForLog(normalised);
   try {
-    await sendSms(normalised, otpMessage(code));
+    await deliver(normalised, messages.otp(code, lang));
   } catch (err) {
-    console.error('SMS error:', err.code ?? '', err.message);
+    console.error(isEmail(normalised) ? 'Email error:' : 'SMS error:', err.code ?? '', err.message);
     const reason = `${err.code ? `${err.code}: ` : ''}${err.message || 'Unknown error'}`.slice(0, 300);
     for (const id of logIds) await logSms(id, 'otp', 'failed', reason);
     if (linkId) await unlinkSmsSlot(slot);
@@ -955,13 +1024,19 @@ async function useCode(normalised, code) {
 }
 
 app.post('/api/owner/otp/request', async (req, res) => {
-  const { phone, creationSecret, forCreate } = req.body;
-  if (!phone?.trim()) return res.status(400).json({ error: 'Phone number required.' });
-  const normalised = normalisePhone(phone);
-  if (!isValidPhone(normalised)) return invalidPhone(res);
+  const { creationSecret, forCreate } = req.body;
+  const normalised = addressOf(req.body);
+  if (!normalised) return res.status(400).json({ error: 'Phone number required.' });
+  if (!isValidAddress(normalised)) return invalidAddress(res, normalised);
 
-  // Only text numbers that organise or take part in a round, or that are about to create one
-  // (passphrase-gated), so this endpoint can't be used to send SMS to arbitrary numbers.
+  // A code by SMS only for app admins and numbers in a round that may send SMS. Everyone else uses email.
+  // On the login form, say nothing, so the answer doesn't reveal which numbers are in such a round.
+  if (!isEmail(normalised) && !(smsEnabled() && (isAppAdmin(normalised) || (await inSmsRound(normalised))))) {
+    return forCreate ? smsOff(res) : res.json({ success: true });
+  }
+
+  // Only send codes to addresses that organise or take part in a round, or that are about to create one
+  // (passphrase-gated), so this endpoint can't be used to message arbitrary addresses.
   const known = (await ownsADraw(normalised)) || (await isParticipantAnywhere(normalised));
   const pass = known ? 'ok' : await passphraseCheck(req, creationSecret);
   if (pass !== 'ok') {
@@ -971,13 +1046,13 @@ app.post('/api/owner/otp/request', async (req, res) => {
     return res.json({ success: true });
   }
 
-  if (await sendCode(req, res, normalised)) res.json({ success: true });
+  if (await sendCode(req, res, normalised, { lang: cleanLang(req.body.lang) })) res.json({ success: true });
 });
 
 app.post('/api/owner/otp/verify', async (req, res) => {
-  const { phone, code } = req.body;
-  if (!phone?.trim() || !code?.trim()) return res.status(400).json({ error: 'Phone and code required.' });
-  const normalised = normalisePhone(phone);
+  const { code } = req.body;
+  const normalised = addressOf(req.body);
+  if (!normalised || !code?.trim()) return res.status(400).json({ error: 'Phone and code required.' });
 
   if (!(await useCode(normalised, code))) return res.status(401).json({ error: 'Invalid or expired code.' });
   await startSession(res, normalised);
@@ -1066,8 +1141,8 @@ app.post('/api/r/:slug/accept', async (req, res) => {
   if (!a.participant) return res.status(403).json({ error: 'No access.' });
   if (a.draw.drawn_at) return res.status(410).json({ error: 'This draw has already happened.' });
   const { rowsAffected } = await db.execute({
-    sql: "UPDATE participants SET status = 'confirmed', invite_token = NULL WHERE id = ? AND status = 'pending'",
-    args: [a.participant.id],
+    sql: "UPDATE participants SET status = 'confirmed', invite_token = NULL, lang = COALESCE(?, lang) WHERE id = ? AND status = 'pending'",
+    args: [cleanLang(req.body?.lang), a.participant.id],
   });
   if (rowsAffected) await maybeAutoDraw(a.draw.id);
   res.json({ success: true });
@@ -1252,8 +1327,9 @@ function mayCheckRelease(req, res, next) {
 }
 
 app.post('/api/release-check/sms', mayCheckRelease, async (req, res) => {
-  const [phone] = adminPhones();
-  if (!phone) return res.status(409).json({ error: 'ADMIN_PHONES is empty.' });
+  if (!smsEnabled()) return res.status(409).json({ error: 'SMS is off (SMS_ENABLED).' });
+  const [phone] = adminPhones().filter(a => !isEmail(a));
+  if (!phone) return res.status(409).json({ error: 'ADMIN_PHONES has no phone number.' });
   try {
     await takeSmsSlot('release_check', { phone });
   } catch (err) {
@@ -1273,7 +1349,7 @@ app.get('/api/release-check/sms/:id', mayCheckRelease, async (req, res) => {
   if (!/^SM[0-9a-f]{32}$/.test(req.params.id)) return res.status(404).json({ error: 'Not found.' });
   try {
     const { status, errorCode, to } = await deliveryStatus(req.params.id);
-    if (to !== adminPhones()[0]) return res.status(404).json({ error: 'Not found.' });
+    if (to !== adminPhones().filter(a => !isEmail(a))[0]) return res.status(404).json({ error: 'Not found.' });
     res.json({ status, errorCode: errorCode ?? null });
   } catch (err) {
     res.status(502).json({ error: `Twilio did not give the status${err.code ? ` (code ${err.code})` : ''}. The key may not be allowed to read messages.` });

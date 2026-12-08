@@ -157,10 +157,19 @@ export async function initDb() {
     `ALTER TABLE participants ADD COLUMN link_id INTEGER DEFAULT NULL`,
     // Which join link a code was asked for with.
     `ALTER TABLE sms_slots ADD COLUMN link_id INTEGER DEFAULT NULL`,
+    // The language someone used on the site ('de' or 'en'), for their emails. NULL: not known yet.
+    `ALTER TABLE participants ADD COLUMN lang TEXT DEFAULT NULL`,
   ];
   for (const sql of migrations) {
     try { await db.execute(sql); } catch {}
   }
+
+  // Whether a round may send SMS (see smsOn in app.js). Off for new rounds. Rounds from before this column have
+  // only phone numbers, so they keep their SMS: the UPDATE runs only in the start that adds the column.
+  try {
+    await db.execute('ALTER TABLE draws ADD COLUMN sms_allowed INTEGER NOT NULL DEFAULT 0');
+    await db.execute('UPDATE draws SET sms_allowed = 1');
+  } catch {}
 
   try { await keepOldJoinLinks(); } catch (err) { console.error('join link conversion error:', err.message); }
 
