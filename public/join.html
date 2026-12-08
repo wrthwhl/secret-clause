@@ -7,7 +7,7 @@
   <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
   <link rel="icon" href="/favicon-16.png" sizes="16x16" type="image/png">
   <link rel="manifest" href="/site.webmanifest">
-  <meta name="description" content="Trag dich mit Namen und Handynummer ein. Nach der Auslosung erfährst du per SMS, wen du beschenkst.">
+  <meta name="description" content="Trag dich mit Namen und E-Mail-Adresse ein. Nach der Auslosung erfährst du, wen du beschenkst.">
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#0B2C1E">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -16,7 +16,7 @@
   <meta property="og:site_name" content="Secret Clause">
   <meta property="og:locale" content="de_DE">
   <meta property="og:title" content="Du bist zum Wichteln eingeladen 🎄">
-  <meta property="og:description" content="Trag dich mit Namen und Handynummer ein. Nach der Auslosung erfährst du per SMS, wen du beschenkst.">
+  <meta property="og:description" content="Trag dich mit Namen und E-Mail-Adresse ein. Nach der Auslosung erfährst du, wen du beschenkst.">
   <meta property="og:image" content="https://secret-clause.wrthwhl.cloud/og/1.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -61,8 +61,7 @@
         </div>
         <div class="divider"></div>
         <p style="font-size:0.875rem;color:var(--muted);margin-bottom:0.75rem">${t('join_check_invite_heading')}</p>
-        <label for="checkPhone">${t('join_phone')}</label>
-        <input type="tel" id="checkPhone" placeholder="${t('join_phone_ph')}" autocomplete="tel">
+        ${addressInput('checkPhone', data.sms)}
         <button class="btn btn-primary" id="checkBtn" onclick="checkInvite()">${t('join_check_invite_btn')}</button>
         <div id="checkMsg"></div>
       `;
@@ -96,8 +95,7 @@
         </div>` : ''}
       <label for="name">${t('join_your_name')}</label>
       <input type="text" id="name" placeholder="${t('join_name_ph')}" maxlength="40" autocomplete="given-name">
-      <label for="phone">${t('home_your_phone')}</label>
-      <input type="tel" id="phone" placeholder="${t('join_phone_ph')}" autocomplete="tel" style="margin-bottom:0.25rem">
+      ${addressInput('phone', data.sms, 'style="margin-bottom:0.25rem"')}
       <p style="font-size:0.75rem;color:var(--muted);margin-bottom:1rem">${t('join_code_hint')}</p>
       <div id="codeField" hidden>
         <label for="joinCode">${t('check_code_label')}</label>
@@ -140,7 +138,7 @@
     const btn = $('resendBtn');
     btn.disabled = true;
     try {
-      await post('join/code', { name: $('name').value.trim(), phone: $('phone').value.trim() });
+      await post('join/code', { name: $('name').value.trim(), ...addressBody($('phone').value.trim()), lang: getLang() });
       show('success', t('code_resent'));
     } catch (err) {
       show('error', err.message);
@@ -155,7 +153,7 @@
     const phone = $('phone').value.trim();
     const code = $('joinCode').value.trim();
     if (!name || !phone) return show('error', t('join_fill_both'));
-    const invalid = await phoneError(phone);
+    const invalid = await addressError(phone);
     if (invalid) return show('error', invalid);
     if (codeSent && !code) return show('error', t('check_enter_code'));
 
@@ -163,12 +161,12 @@
     btn.innerHTML = `<span class="spinner"></span> ${t(codeSent ? 'join_joining' : 'check_sending')}`;
     try {
       // No code needed if they are logged in with this number.
-      if (!codeSent && (await post('join/code', { name, phone })).needsCode) {
+      if (!codeSent && (await post('join/code', { name, ...addressBody(phone), lang: getLang() })).needsCode) {
         setCodeStep(true);
         $('joinCode').value = '';
         $('joinCode').focus();
       } else {
-        await post('join', { name, phone, code });
+        await post('join', { name, ...addressBody(phone), code, lang: getLang() });
         return renderJoined(name, phone);
       }
     } catch (err) {
@@ -183,7 +181,7 @@
       <div style="text-align:center;padding:1rem 0">
         <div class="big-icon" style="display:flex;justify-content:center">${santaFilm('wink', { play: true, round: roundName })}</div>
         <p style="font-family:'Playfair Display',serif;font-size:1.3rem;color:var(--green)">${th('join_success', {name})}</p>
-        <p style="color:var(--muted);font-size:0.875rem;margin-top:0.5rem">${th('join_sms_notice', {phone: formatPhone(phone)})}</p>
+        <p style="color:var(--muted);font-size:0.875rem;margin-top:0.5rem">${th('join_sms_notice', {phone: formatAddress(phone)})}</p>
         <p style="margin-top:1.5rem"><a href="/draws/${encodeURIComponent(roundSlug)}" style="font-size:0.875rem;color:var(--muted)">${t('join_check_later')}</a></p>
       </div>`;
   }
@@ -193,7 +191,7 @@
     const msg = document.getElementById('checkMsg');
     const btn = document.getElementById('checkBtn');
     if (!phone) { msg.className = 'msg msg-error'; msg.textContent = t('check_enter_phone'); return; }
-    const invalid = await phoneError(phone);
+    const invalid = await addressError(phone);
     if (invalid) { msg.className = 'msg msg-error'; msg.textContent = invalid; return; }
     btn.disabled = true;
     btn.innerHTML = `<span class="spinner"></span>`;
@@ -203,14 +201,14 @@
       const r = await fetch(`/api/draws/${slug}/check-invite`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone }),
+        body: JSON.stringify({ ...addressBody(phone), lang: getLang() }),
       });
       const data = await r.json();
       if (!r.ok) throw new Error(errorText(data));
 
       msg.className = data.status === 'not_found' ? 'msg msg-error' : 'msg msg-success';
       msg.textContent = {
-        sent:      t('join_check_invite_sent').replace('{phone}', phone),
+        sent:      t('join_check_invite_sent').replace('{phone}', formatAddress(phone)),
         confirmed: t('join_check_invite_confirmed'),
         drawn:     t('join_check_invite_drawn'),
         not_found: t('join_check_invite_not_found'),

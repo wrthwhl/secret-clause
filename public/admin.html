@@ -7,7 +7,7 @@
   <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
   <link rel="icon" href="/favicon-16.png" sizes="16x16" type="image/png">
   <link rel="manifest" href="/site.webmanifest">
-  <meta name="description" content="Wichtelrunde anlegen, Leute einladen, zufällig auslosen. Alle erfahren per SMS nur, wen sie beschenken.">
+  <meta name="description" content="Wichtelrunde anlegen, Leute einladen, zufällig auslosen. Alle erfahren nur, wen sie selbst beschenken.">
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#0B2C1E">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -15,8 +15,8 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Secret Clause">
   <meta property="og:locale" content="de_DE">
-  <meta property="og:title" content="Secret Clause – Wichteln per SMS">
-  <meta property="og:description" content="Wichtelrunde anlegen, Leute einladen, zufällig auslosen. Alle erfahren per SMS nur, wen sie beschenken.">
+  <meta property="og:title" content="Secret Clause – Wichteln, aber richtig.">
+  <meta property="og:description" content="Wichtelrunde anlegen, Leute einladen, zufällig auslosen. Alle erfahren nur, wen sie selbst beschenken.">
   <meta property="og:image" content="https://secret-clause.wrthwhl.cloud/og/1.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -183,7 +183,7 @@
     return `
       <div class="sms-alert" role="alert">
         <strong>${icon('alert')} ${t('admin_alert_title')}</strong>
-        <ul>${failed.map(p => `<li><span>${esc(p.name)} · ${esc(formatPhone(p.phone))}</span></li>`).join('')}</ul>
+        <ul>${failed.map(p => `<li><span>${esc(p.name)} · ${esc(formatAddress(p.phone))}</span></li>`).join('')}</ul>
         ${reasons.map(r => `<div class="reason">${esc(r)}</div>`).join('')}
         <div class="hint">${failed.some(p => ACCOUNT_ERRORS.has(lastEntry(p).error?.match(/^(\d+):/)?.[1]))
           ? t('admin_alert_hint_account')
@@ -214,7 +214,7 @@
           <div class="person-item">
             <div class="person-main">
               <span class="person-name">${esc(i.name)}</span>
-              <span class="person-sub"><span class="person-phone">${esc(formatPhone(i.phone))}</span></span>
+              <span class="person-sub"><span class="person-phone">${esc(formatAddress(i.phone))}</span></span>
               <span class="hint">${t(`admin_issue_${i.reason}`)} · ${esc(relativeTime(new Date(i.created_at.replace(' ', 'T') + 'Z')))}</span>
             </div>
             <button class="btn btn-ghost btn-small" data-issue-invite="${i.id}">${t('admin_invite_btn')}</button>
@@ -270,6 +270,11 @@
 
       ${drawn && justDrawn ? (withMyMatch ? '<div id="myReveal"></div>' : santaFilm('draw', { play: true, round: data.name })) : ''}
       ${data.isTest ? `<div class="test-banner">${icon('flask')} ${t('admin_test_banner')}</div>` : ''}
+      ${data.isAppAdmin && !data.isTest ? `
+        <label class="auto-draw">
+          <input type="checkbox" id="smsAllowed" ${data.smsAllowed ? 'checked' : ''} onchange="setSms(this)">
+          <span>${t('admin_sms_switch')}<span class="hint">${t(data.smsEnabled ? 'admin_sms_switch_hint' : 'account_usage_sms_off')}</span></span>
+        </label>` : ''}
       ${renderAlert(data, drawn)}
 
       ${!isStrict && !drawn ? renderLinks(data) + '<div class="divider"></div>' : ''}
@@ -290,7 +295,7 @@
                 <div class="person-main">
                   <span class="person-name">${esc(p.name)}</span>
                   <span class="person-sub">
-                    <span class="person-phone">${esc(formatPhone(p.phone))}</span>
+                    <span class="person-phone">${esc(formatAddress(p.phone))}</span>
                     ${p.smsLog?.length ? `<button class="sms-toggle" data-sms-id="${p.id}" aria-controls="sms-${p.id}" aria-expanded="false"><span>${th('admin_sms_show', { n: p.smsLog.length })}</span>${icon('chevron', 'caret')}</button>` : ''}
                   </span>
                 </div>
@@ -310,7 +315,7 @@
       ${!drawn ? `
         <div class="add-row">
           <input type="text" id="addName" placeholder="${t('admin_name_ph')}" maxlength="40">
-          <input type="tel" id="addPhone" placeholder="+41 79 …">
+          <input type="text" id="addPhone" placeholder="${t(data.sms ? 'address_either_ph' : 'address_email_ph')}" autocomplete="off" inputmode="email" autocapitalize="off" spellcheck="false">
           <button class="btn btn-ghost" onclick="addParticipant()" style="white-space:nowrap">
             ${isStrict || !data.isTest ? t('admin_invite_btn') : t('admin_add_btn')}
           </button>
@@ -504,11 +509,27 @@
     }
   }
 
+  // App admins only: whether this round may send SMS.
+  async function setSms(box) {
+    box.disabled = true;
+    try {
+      const r = await fetch(`/api/admin/${token}/sms`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ allowed: box.checked }),
+      });
+      if (!r.ok) throw new Error(errorText(await r.json().catch(() => ({}))));
+      await load();
+    } catch (err) {
+      box.checked = !box.checked;
+      box.disabled = false;
+      flash('error', err.message);
+    }
+  }
+
   async function addParticipant() {
     const name = document.getElementById('addName').value.trim();
     const phone = document.getElementById('addPhone').value.trim();
     if (!name || !phone) return flash('error', t('admin_name_phone_req'));
-    const invalid = await phoneError(phone);
+    const invalid = await addressError(phone);
     if (invalid) return flash('error', invalid);
     await inviteParticipant(name, phone);
   }
@@ -518,7 +539,7 @@
       const r = await fetch(`/api/admin/${token}/participants`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, phone }),
+        body: JSON.stringify({ name, ...addressBody(phone) }),
       });
       const data = await r.json();
       if (!r.ok) throw new Error(errorText(data));

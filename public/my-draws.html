@@ -40,6 +40,16 @@
     .draw-item .warn { color: #E8A15C; white-space: nowrap; }
     .draw-item .actions { display: flex; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.55rem; }
     .draw-item .actions .btn { width: auto; font-size: 0.78rem; padding: 0.35rem 0.75rem; text-decoration: none; }
+    /* Account: one row per address, then the settings */
+    .acct-row { display: flex; align-items: center; gap: 0.5rem; padding: 0.45rem 0; border-bottom: 1px solid var(--border); font-size: 0.85rem; }
+    .acct-row .k { color: var(--muted); min-width: 7.5rem; }
+    .acct-row .v { flex: 1; word-break: break-all; }
+    .acct-add { margin-top: 0.75rem; }
+    .acct-add .btn { width: auto; font-size: 0.78rem; padding: 0.35rem 0.75rem; }
+    .acct-cleanup { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem; font-size: 0.85rem; margin-top: 1rem; }
+    .acct-cleanup input[type=number] { width: 4.5rem; margin: 0; padding: 0.3rem 0.4rem; }
+    .acct-usage { font-size: 0.8rem; color: var(--muted); margin-top: 1rem; }
+    .acct-usage p { margin: 0.15rem 0; }
   </style>
 </head>
 <body>
@@ -48,6 +58,7 @@
   <div class="card" id="mainCard">
     <div style="text-align:center;color:var(--muted);padding:1rem 0"><span class="spinner"></span> <span data-i18n="loading"></span></div>
   </div>
+  <div class="card" id="accountCard" hidden></div>
   <p class="page-link"><a href="/" data-i18n="my_draws_back_home"></a></p>
 </div>
 
@@ -63,20 +74,23 @@
   async function postJson(url, body) {
     const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
     const data = await r.json();
-    if (!r.ok) throw new Error(data.error);
+    if (!r.ok) throw Object.assign(new Error(errorText(data)), { data });
     return data;
   }
 
   async function load() {
     const r = await fetch('/api/my-draws');
     if (r.status === 401) {
+      document.getElementById('accountCard').hidden = true;
       return renderLogin(card, {
         title: `<div class="card-title" style="margin-bottom:0.5rem">${t('my_draws_title')}</div>`,
         intro: t('my_draws_login_desc'),
         onDone: load,
       });
     }
-    renderList(await r.json());
+    const data = await r.json();
+    renderList(data);
+    renderAccount(data);
   }
 
   function statusLine(d) {
@@ -128,7 +142,7 @@
         <span style="font-family:'Playfair Display',serif;font-size:1.2rem;flex:1">${t('my_draws_title')}</span>
         <button class="btn btn-ghost" style="font-size:0.75rem;padding:0.25rem 0.6rem" id="logoutBtn">${t('my_draws_logout')}</button>
       </div>
-      <p style="font-size:0.8rem;color:var(--muted);margin-bottom:1rem">${th('my_draws_logged_in_as', { phone: formatPhone(data.phone) })}</p>
+      <p style="font-size:0.8rem;color:var(--muted);margin-bottom:1rem">${th('my_draws_logged_in_as', { phone: formatAddress(data.phone) })}</p>
       ${data.draws.length === 0
         ? `<p style="text-align:center;color:var(--muted);font-size:0.875rem;padding:0.5rem 0 0.75rem">${t('my_draws_empty')}</p>`
         : data.draws.map(renderItem).join('')}
@@ -138,6 +152,124 @@
       await postJson('/api/owner/logout');
       load();
     };
+  }
+
+  // ── The account: addresses, the cleanup setting, deleting it; usage numbers for app admins ──
+  const acct = document.getElementById('accountCard');
+  function acctMsg(kind, text) {
+    const m = acct.querySelector('#acctMsg');
+    m.className = `msg msg-${kind}`;
+    m.textContent = text;
+  }
+  function renderAccount(data) {
+    acct.hidden = false;
+    const both = data.email && data.userPhone;
+    const row = (key, value, addKey) => value
+      ? `<div class="acct-row"><span class="k">${t(key)}</span><span class="v">${esc(formatAddress(value))}</span>
+           ${both ? `<button class="text-btn" data-remove="${esc(value)}">${t('account_remove')}</button>` : ''}</div>`
+      : '';
+    // Adding a phone needs an SMS, which only admins and numbers in SMS rounds get: offered to admins only.
+    const canAdd = !data.email ? 'email' : (!data.userPhone && data.adminNeedsPhone ? 'phone' : null);
+    const days = data.deleteAfterDays;
+    acct.innerHTML = `
+      <div class="card-title" style="margin-bottom:0.5rem">${t('account_title')}</div>
+      ${data.adminNeedsPhone ? `<div class="msg msg-error" style="margin:0 0 0.75rem">${t('account_admin_phone')}</div>` : ''}
+      ${row('account_email', data.email)}
+      ${row('account_phone', data.userPhone)}
+      ${canAdd ? `<div class="acct-add" id="acctAdd">
+        <button class="btn btn-ghost" id="acctAddBtn">${t(canAdd === 'email' ? 'account_add_email' : 'account_add_phone')}</button>
+      </div>` : ''}
+      <div class="acct-cleanup">
+        <input type="checkbox" id="acctCleanup" ${days != null ? 'checked' : ''} aria-label="${esc(t('account_cleanup_before') + ' … ' + t('account_cleanup_after'))}">
+        <span>${t('account_cleanup_before')}</span>
+        <input type="number" id="acctDays" min="7" max="730" value="${days ?? 28}" ${days == null ? 'disabled' : ''} aria-label="${esc(t('account_cleanup_after'))}">
+        <span>${t('account_cleanup_after')}</span>
+      </div>
+      <div id="acctUsage" class="acct-usage" hidden></div>
+      <div id="acctMsg"></div>
+      <div class="row-links"><span></span><button class="text-btn" id="acctDelete">${t('account_delete')}</button></div>
+    `;
+    acct.querySelectorAll('[data-remove]').forEach(b => { b.onclick = () => removeAddress(b.dataset.remove); });
+    if (canAdd) acct.querySelector('#acctAddBtn').onclick = () => addAddressForm(canAdd);
+    const box = acct.querySelector('#acctCleanup'), daysIn = acct.querySelector('#acctDays');
+    const save = async () => {
+      daysIn.disabled = !box.checked;
+      const value = box.checked ? Number(daysIn.value) : null;
+      try {
+        await postJson('/api/account/settings', { deleteAfterDays: value });
+        acctMsg('success', t('account_saved'));
+      } catch (err) { acctMsg('error', err.message); }
+    };
+    box.onchange = save;
+    daysIn.onchange = save;
+    acct.querySelector('#acctDelete').onclick = deleteAccount;
+    if (data.isAppAdmin) showUsage();
+  }
+
+  function addAddressForm(kind) {
+    const box = acct.querySelector('#acctAdd');
+    let address = '';
+    box.innerHTML = `
+      <p style="font-size:0.8rem;color:var(--muted);margin-bottom:0.5rem">${t('account_add_hint')}</p>
+      ${addressInput('acctAddress', kind === 'phone')}
+      <button class="btn btn-primary" id="acctSend">${t('check_send')}</button>`;
+    const input = box.querySelector('#acctAddress');
+    input.focus();
+    box.querySelector('#acctSend').onclick = async () => {
+      address = input.value.trim();
+      if (!address) return acctMsg('error', t('check_enter_phone'));
+      const invalid = await addressError(address);
+      if (invalid) return acctMsg('error', invalid);
+      try {
+        await postJson('/api/account/address/code', { ...addressBody(address), lang: getLang() });
+      } catch (err) { return acctMsg('error', err.message); }
+      box.innerHTML = `
+        <p style="font-size:0.8rem;color:var(--muted);margin-bottom:0.5rem">${th('home_code_hint', { phone: formatAddress(address) })}</p>
+        <label for="acctCode">${t('check_code_label')}</label>
+        <input type="text" id="acctCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6">
+        <button class="btn btn-primary" id="acctVerify">${t('account_confirm')}</button>`;
+      box.querySelector('#acctCode').focus();
+      box.querySelector('#acctVerify').onclick = async () => {
+        const code = box.querySelector('#acctCode').value.trim();
+        if (!code) return acctMsg('error', t('check_enter_code'));
+        try {
+          const r = await postJson('/api/account/address/verify', { ...addressBody(address), code });
+          await load();
+          acctMsg('success', t(r.merged ? 'account_merged' : 'account_added'));
+        } catch (err) { acctMsg('error', err.message); }
+      };
+    };
+  }
+
+  async function removeAddress(address) {
+    if (!confirm(t('account_remove_confirm').replace('{address}', formatAddress(address)))) return;
+    try {
+      await postJson('/api/account/address/remove', addressBody(address));
+      load();
+    } catch (err) { acctMsg('error', err.message); }
+  }
+
+  async function deleteAccount() {
+    if (!confirm(t('account_delete_confirm'))) return;
+    try {
+      await postJson('/api/account/delete', { confirm: true });
+      location.href = '/';
+    } catch (err) {
+      const rounds = err.data?.rounds;
+      acctMsg('error', rounds ? t('account_owns_rounds').replace('{list}', rounds.map(d => d.name).join(', ')) : err.message);
+    }
+  }
+
+  async function showUsage() {
+    const r = await fetch('/api/app-admin/usage');
+    if (!r.ok) return;
+    const u = await r.json();
+    const box = acct.querySelector('#acctUsage');
+    const fill = (key, vars) => Object.entries(vars).reduce((str, [k, v]) => str.replace(`{${k}}`, v), t(key));
+    box.innerHTML = `<strong>${t('account_usage_title')}</strong>
+      <p>${esc(fill('account_usage_email', u.email))}</p>
+      <p>${esc(u.smsEnabled ? fill('account_usage_sms', u.sms) : t('account_usage_sms_off'))}</p>`;
+    box.hidden = false;
   }
 
   load();

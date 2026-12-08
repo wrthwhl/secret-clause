@@ -7,15 +7,15 @@
   <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
   <link rel="icon" href="/favicon-16.png" sizes="16x16" type="image/png">
   <link rel="manifest" href="/site.webmanifest">
-  <meta name="description" content="Wichtelrunde anlegen, Leute einladen, zufällig auslosen. Alle erfahren per SMS nur, wen sie beschenken.">
+  <meta name="description" content="Wichtelrunde anlegen, Leute einladen, zufällig auslosen. Alle erfahren nur, wen sie selbst beschenken.">
   <meta name="theme-color" content="#0B2C1E">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <!-- Link previews (WhatsApp, iMessage, Signal, …). Crawlers don't run JS, and need an absolute image URL. -->
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Secret Clause">
   <meta property="og:locale" content="de_DE">
-  <meta property="og:title" content="Secret Clause – Wichteln per SMS">
-  <meta property="og:description" content="Wichtelrunde anlegen, Leute einladen, zufällig auslosen. Alle erfahren per SMS nur, wen sie beschenken.">
+  <meta property="og:title" content="Secret Clause – Wichteln, aber richtig.">
+  <meta property="og:description" content="Wichtelrunde anlegen, Leute einladen, zufällig auslosen. Alle erfahren nur, wen sie selbst beschenken.">
   <meta property="og:image" content="https://secret-clause.wrthwhl.cloud/og/1.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -192,7 +192,7 @@
 
       <div class="field" id="ownerPhoneField">
         <label for="ownerPhone" data-i18n="home_your_phone"></label>
-        <input type="tel" id="ownerPhone" data-i18n-ph="check_phone_ph" placeholder="" autocomplete="tel" style="margin-bottom:0">
+        <input type="text" id="ownerPhone" data-i18n-ph="address_email_ph" placeholder="" autocomplete="email" inputmode="email" autocapitalize="off" spellcheck="false" style="margin-bottom:0">
         <span style="font-size:0.75rem;color:var(--muted)" data-i18n="home_your_phone_hint"></span>
       </div>
       <p id="ownerLinked" style="font-size:0.8rem;color:var(--green)"></p>
@@ -277,7 +277,7 @@
     if (!data) return document.documentElement.classList.remove('hint-in', 'hint-owner', 'hint-admin');
     loggedInPhone = data.phone;
     $('testField').hidden = !data.isAppAdmin;
-    $('ownerLinked').textContent = t('home_linked_to').replace('{phone}', data.phone);
+    $('ownerLinked').textContent = t('home_linked_to').replace('{phone}', formatAddress(data.phone));
     // Same classes as the hint sets, now confirmed. Organisers who already own a draw were admitted by the passphrase once.
     const root = document.documentElement.classList;
     root.add('hint-in');
@@ -316,7 +316,7 @@
     const form = readForm();
     if (!form.name || !form.ownerName) return showMsg('msg', 'error', t('home_fill_both'));
     if (!loggedInPhone && !form.phone) return showMsg('msg', 'error', t('home_phone_required'));
-    const invalid = loggedInPhone ? null : await phoneError(form.phone);
+    const invalid = loggedInPhone ? null : await addressError(form.phone);
     if (invalid) return showMsg('msg', 'error', invalid);
 
     btn.disabled = true;
@@ -325,9 +325,9 @@
     if (!loggedInPhone) {
       btn.innerHTML = `<span class="spinner"></span> ${t('check_sending')}`;
       try {
-        await postJson('/api/owner/otp/request', { phone: form.phone, creationSecret: form.creationSecret, forCreate: true });
+        await postJson('/api/owner/otp/request', { ...addressBody(form.phone), creationSecret: form.creationSecret, forCreate: true, lang: getLang() });
         pending = form;
-        $('codeHint').textContent = t('home_code_hint').replace('{phone}', form.phone);
+        $('codeHint').textContent = t('home_code_hint').replace('{phone}', formatAddress(form.phone));
         $('formStep').hidden = true;
         $('codeStep').hidden = false;
         $('ownerCode').value = '';
@@ -351,7 +351,7 @@
     btn.disabled = true;
     btn.innerHTML = `<span class="spinner"></span> ${t('check_verifying')}`;
     try {
-      await postJson('/api/owner/otp/verify', { phone: pending.phone, code });
+      await postJson('/api/owner/otp/verify', { ...addressBody(pending.phone), code, lang: getLang() });
       loggedInPhone = pending.phone;
     } catch (err) {
       showMsg('codeMsg', 'error', err.message);
@@ -385,7 +385,7 @@
     const btn = $('resendBtn');
     btn.disabled = true;
     try {
-      await postJson('/api/owner/otp/request', { phone: pending.phone, creationSecret: pending.creationSecret, forCreate: true });
+      await postJson('/api/owner/otp/request', { ...addressBody(pending.phone), creationSecret: pending.creationSecret, forCreate: true, lang: getLang() });
       showMsg('codeMsg', 'success', t('code_resent'));
     } catch (err) {
       showMsg('codeMsg', 'error', err.message);

@@ -1,4 +1,4 @@
-// Shared SMS-code login, shown inline wherever a full login is needed.
+// Shared code login (email or SMS), shown inline wherever a full login is needed.
 // renderLogin(el, { title, intro, footer, onDone }): title/intro/footer are HTML; onDone runs once logged in.
 (function () {
   async function postJson(url, body) {
@@ -9,7 +9,7 @@
   }
 
   window.renderLogin = function (el, { title = '', intro = '', footer = '', onDone }) {
-    let phone = '';
+    let address = '';
     const show = (kind, text) => {
       const m = el.querySelector('[data-login-msg]');
       m.className = `msg msg-${kind}`;
@@ -20,8 +20,8 @@
       el.innerHTML = `
         ${title}
         ${intro ? `<p style="font-size:0.85rem;color:var(--muted);margin-bottom:1rem">${intro}</p>` : ''}
-        <label for="loginPhone">${t('check_phone')}</label>
-        <input type="tel" id="loginPhone" placeholder="${t('check_phone_ph')}" autocomplete="tel" value="${esc(phone)}">
+        <label for="loginPhone">${t('address_either')}</label>
+        <input type="text" id="loginPhone" placeholder="${t('address_either_ph')}" autocomplete="email" inputmode="email" autocapitalize="off" spellcheck="false" value="${esc(address)}">
         <button class="btn btn-primary" id="loginSend">${t('check_send')}</button>
         <div data-login-msg></div>
         ${footer}
@@ -31,13 +31,13 @@
       const send = async () => {
         const value = input.value.trim();
         if (!value) return show('error', t('check_enter_phone'));
-        const invalid = await phoneError(value);
+        const invalid = await addressError(value);
         if (invalid) return show('error', invalid);
         btn.disabled = true;
         btn.innerHTML = `<span class="spinner"></span> ${t('check_sending')}`;
         try {
-          await postJson('/api/owner/otp/request', { phone: value });
-          phone = value;
+          await postJson('/api/owner/otp/request', { ...addressBody(value), lang: getLang() });
+          address = value;
           codeStep();
         } catch (err) {
           show('error', err.message);
@@ -53,7 +53,7 @@
     function codeStep() {
       el.innerHTML = `
         <div class="card-title" style="margin-bottom:0.5rem">${t('check_code_title')}</div>
-        <p style="font-size:0.85rem;color:var(--muted);margin-bottom:1rem">${th('my_draws_code_sent', { phone: formatPhone(phone) })}</p>
+        <p style="font-size:0.85rem;color:var(--muted);margin-bottom:1rem">${th('my_draws_code_sent', { phone: formatAddress(address) })}</p>
         <label for="loginCode">${t('check_code_label')}</label>
         <input type="text" id="loginCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6">
         <button class="btn btn-primary" id="loginVerify">${t('my_draws_verify')}</button>
@@ -71,7 +71,7 @@
         btn.disabled = true;
         btn.innerHTML = `<span class="spinner"></span> ${t('check_verifying')}`;
         try {
-          await postJson('/api/owner/otp/verify', { phone, code });
+          await postJson('/api/owner/otp/verify', { ...addressBody(address), code, lang: getLang() });
           onDone();
         } catch (err) {
           show('error', err.message);
@@ -85,7 +85,7 @@
         e.currentTarget.disabled = true;
         const resend = e.currentTarget;
         try {
-          await postJson('/api/owner/otp/request', { phone });
+          await postJson('/api/owner/otp/request', { ...addressBody(address), lang: getLang() });
           show('success', t('code_resent'));
         } catch (err) {
           show('error', err.message);
