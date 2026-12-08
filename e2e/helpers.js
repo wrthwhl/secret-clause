@@ -19,6 +19,8 @@ export const link = (phone, pattern = /(http\S+)/) => sms(phone, pattern);
 const worker = () => test.info().workerIndex;
 let phones = 0;
 export const newPhone = () => `+4179${String(worker() % 10)}${String(++phones).padStart(6, '0')}`;
+// New rounds send no SMS: people use email addresses.
+export const newEmail = () => `p${worker()}-${++phones}@example.ch`;
 
 // person(): someone with their own device. Each has their own address, as limits count per address.
 let devices = 0;
@@ -38,7 +40,7 @@ export const test = base.extend({
   },
 });
 
-export async function createRound(page, { name, inviteOnly = false, phone = newPhone() }) {
+export async function createRound(page, { name, inviteOnly = false, phone = newEmail() }) {
   await page.goto('/');
   await page.locator('#drawName').fill(name);
   await page.locator('#ownerName').fill('Olivia');
@@ -62,7 +64,7 @@ export async function createLink(page, name) {
   return page.locator('#inviteUrl').innerText();
 }
 
-export async function join(page, url, name, phone = newPhone()) {
+export async function join(page, url, name, phone = newEmail()) {
   await page.goto(url);
   await page.locator('#name').fill(name);
   await page.locator('#phone').fill(phone);
@@ -75,13 +77,13 @@ export async function join(page, url, name, phone = newPhone()) {
 
 export async function draw(page) {
   await page.reload();
-  await page.getByRole('button', { name: 'Draw & send SMS' }).click();
+  await page.getByRole('button', { name: 'Draw & notify everyone' }).click();
   await expect(page.locator('#drawBtn')).toHaveCount(0);
 }
 
-// Opens the link from the assignment SMS and returns the name shown.
+// Opens the link from the assignment message (in German or English) and returns the name shown.
 export async function receiver(page, phone) {
-  await page.goto(await link(phone, /Wen du beschenkst.*?(http\S+)/));
+  await page.goto(await link(phone, /(?:Wen du beschenkst|who you're giving)[\s\S]*?(http\S+)/));
   await expect(page.locator('.reveal-tap')).toBeVisible();
   await expect(page.locator('.reveal-name')).toHaveCount(0); // not before the tap
   await page.getByRole('button', { name: 'Click to reveal' }).click();

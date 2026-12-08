@@ -1,4 +1,4 @@
-import { test, expect, inbox, sms, code, link, newPhone, createRound, createLink, join, draw, receiver } from './helpers.js';
+import { test, expect, inbox, sms, code, link, newEmail, createRound, createLink, join, draw, receiver } from './helpers.js';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { PORT, RELEASE_SECRET } from './settings.js';
@@ -28,8 +28,8 @@ test('join by link: four people join, names are drawn, everyone sees theirs', as
     await page.goto('/draws');
     await page.locator('#loginPhone').fill(people[0].phone);
     await page.locator('#loginSend').click();
-    await expect.poll(() => inbox(people[0].phone).filter(b => /Code: \d{6}/.test(b)).length).toBe(2);
-    await page.locator('#loginCode').fill(await sms(people[0].phone, /Code: (\d{6})/));
+    await expect.poll(() => inbox(people[0].phone).filter(b => /code: \d{6}/i.test(b)).length).toBe(2);
+    await page.locator('#loginCode').fill(await sms(people[0].phone, /code: (\d{6})/i));
     await page.locator('#loginVerify').click();
     await page.locator('#mainCard a.btn-primary').click();
     await page.getByRole('button', { name: 'Click to reveal' }).focus();
@@ -47,12 +47,12 @@ test('join by link: four people join, names are drawn, everyone sees theirs', as
   });
 });
 
-test('invite-only: people accept through their SMS, and a wrong number says so', async ({ person }) => {
+test('invite-only: people accept through their invitation, and a wrong address says so', async ({ person }) => {
   const organiser = await person();
   await createRound(organiser, { name: 'Office', inviteOnly: true });
   const people = [];
   for (const name of ['Anna', 'Bea', 'Carl', 'Wrong']) {
-    const phone = newPhone();
+    const phone = newEmail();
     await organiser.locator('#addName').fill(name);
     await organiser.locator('#addPhone').fill(phone);
     await organiser.getByRole('button', { name: 'Invite' }).click();
@@ -81,7 +81,7 @@ test('a wrong code does not let anyone in', async ({ person }) => {
   await createRound(organiser, { name: 'Wrong code' });
   const url = await createLink(organiser, '');
   const page = await person();
-  const phone = newPhone();
+  const phone = newEmail();
   await page.goto(url);
   await page.locator('#name').fill('Anna');
   await page.locator('#phone').fill(phone);
