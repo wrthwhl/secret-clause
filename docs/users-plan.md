@@ -77,6 +77,18 @@ without choosing to. Each user has a setting (wording to be agreed in step 4):
 - Replaces the parked idea "organiser chooses when their round is deleted".
 - Needs: the field on the create and admin pages, a date for existing rounds, and the privacy page updated.
 
+## Series (proposal, 8 December 2026)
+
+- When making a round, the organiser chooses: one-off, or part of a series (e.g. the family's Christmas each year).
+- The round itself is still deleted a month after its end date. What a series keeps is only who gave to whom,
+  as keyed hashes of the addresses (HMAC with a secret in Netlify, `SERIES_SECRET`). A plain hash isn't enough:
+  phone numbers are few enough to try them all.
+- The next round of the series avoids last year's pairs where possible. If the group is too small for that,
+  it draws anyway (decide: tell the organiser?).
+- A series with no new round for 13 months after its last end date is deleted.
+- Someone who changed their address between years isn't recognised; with accounts, both addresses could be hashed.
+- The privacy page must mention the hashed pairs.
+
 ## Going live
 
 - At the first start, every organiser address and every address with a login becomes a user. Rounds are linked
