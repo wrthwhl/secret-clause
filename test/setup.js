@@ -4,6 +4,10 @@ import { rmSync } from 'fs';
 const TEST_DB = '/tmp/test-secret-clause.db';
 try { rmSync(TEST_DB); } catch {}
 
+// Tests never read the local .env (src/app.js loads it with dotenv): its values, such as DEV_LOG_OTP=1,
+// would change what the tests see. Every setting a test needs is set here or in the test itself.
+process.env.DOTENV_CONFIG_PATH = '/nonexistent/secret-clause-test.env';
+
 process.env.DB_PATH = TEST_DB;
 process.env.BASE_URL = 'http://localhost:3000';
 process.env.TWILIO_ACCOUNT_SID = 'ACtest';
