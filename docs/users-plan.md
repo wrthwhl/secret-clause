@@ -56,29 +56,30 @@ without choosing to. Each user has a setting (wording to be agreed in step 4):
 - TODO: email the user before their account is deleted (e.g. 7 days before), with a link to log in and keep it.
   Wording to be agreed first.
 
-## Deleting an account (proposal, 8 December 2026)
+## Deleting an account (proposal, 8 December 2026, to be redone)
 
 - "Delete my account", logged in, always available. The account and its logins go at once. Rounds the person takes
   part in keep their name and address as round data, until the round is deleted.
-- Each round they organise is either **handed over** to a participant, who becomes its organiser, or **deleted**
-  with everything in it. A new organiser can then start a new round and avoid repeats with the exclusion rules.
-- Participants of a deleted round are told by message (email, or SMS where allowed). The organiser can add a
-  personal message: at most ~300 characters, no links, checked by a content safety tool (OpenAI moderation),
-  sent once, counted towards the limits.
-- Open: a small note at the old round link ("this round was ended by the organiser"), without any personal data,
-  for those who missed the message?
+- Each round they organise: **hand it over** to a participant, **let it run without an organiser** until it is
+  deleted, or **delete it now** with everything in it (open, see the questions below).
+- Participants are told by message (email, or SMS where allowed), with an optional personal message from the
+  organiser: at most ~300 characters, no links (safety check: open, see below).
+- Decided: the old link of a deleted round shows a short note ("this round was ended by the organiser"), without
+  any personal data.
 
 ## How long things are kept (proposal, 8 December 2026)
 
-- No end date per round. Rounds stay as today: deleted 13 months after the draw, or sooner if the organiser
-  deletes them. That works for any occasion, not only Christmas.
-- **Avoiding repeats, without series:** at the draw, every pair "giver → receiver" is also stored as a keyed hash
-  of the two addresses (HMAC with a secret in Netlify, `PAIR_SECRET`; a plain hash isn't enough, as phone numbers
-  are few enough to try them all). Every later draw avoids pairs from the last 13 months where possible, whatever
-  the round. If the group is too small for that, it draws anyway.
-- The hashes are kept 13 months after the draw, even if a participant deletes their account (to say on the
-  privacy page). They go with the round if the organiser deletes it.
-- Someone who changed their address between years isn't recognised; with accounts, both addresses could be hashed.
+- **End date, optional:** the organiser may set the date by which all giving should be done, at most 13 months
+  ahead, and change it later. The round is deleted one month after it. Without a date, it's deleted 13 months
+  after the draw, as today. No date is assumed: the app isn't only for Christmas.
+- The live round gets the end date 24 December 2026.
+- **Avoiding repeats:** at the draw, each pair "giver → receiver" is stored as one keyed hash of both addresses
+  (HMAC with a secret kept outside the database, `PAIR_SECRET`; a plain hash isn't enough, as phone numbers
+  are few enough to try them all). With accounts, one hash for every combination of the two people's addresses
+  (email and phone), so a change of address between years doesn't matter.
+- Later draws avoid those pairs where possible. If the group is too small, it draws anyway.
+- Open: how long pairs are avoided and kept (longer than 13 months), and whether a participant's account deletion
+  removes them.
 
 ## Going live
 
