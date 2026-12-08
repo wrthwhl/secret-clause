@@ -69,7 +69,7 @@
   function footer(data) {
     document.getElementById('footer').innerHTML = [
       data?.adminUrl && `<a href="${esc(data.adminUrl)}">${t('round_manage')}</a>`,
-      `<a href="/draws">${t('view_new_link')}</a>`,
+      data?.loggedIn && `<a href="/draws">${t('view_new_link')}</a>`,
     ].filter(Boolean).join('');
   }
 
