@@ -61,7 +61,7 @@ async function deliver(address, message) {
 // Where the warning goes: ALERT_EMAIL, else the email addresses among the app admins. Nobody: only the log.
 const alertAddresses = () => (process.env.ALERT_EMAIL
   ? process.env.ALERT_EMAIL.split(',').filter(a => a.trim()).map(normaliseAddress)
-  : adminPhones().filter(isEmail));
+  : adminEmails());
 
 // One warning a day for the daily limit and one a month for the monthly, once the share EMAIL_WARN_PERCENT is used.
 // Never throws: the email that triggered it was sent.
@@ -132,10 +132,21 @@ const smsOff = (res) => res.status(409).json({ error: 'Please use an email addre
 // The address in a request: an email address or a phone number, as `email` or `phone` (empty if neither).
 const addressOf = (body) => normaliseAddress(String(body?.email || body?.phone || '').trim());
 
-// App admins: the addresses in ADMIN_PHONES (comma-separated phone numbers or email addresses), with a full login.
-// Nobody if it isn't set.
-const adminPhones = () => (process.env.ADMIN_PHONES ?? '').split(',').filter(p => p.trim()).map(normaliseAddress);
-const isAppAdmin = (phone) => !!phone && adminPhones().includes(phone);
+// App admins: users whose email is in ADMINS (comma-separated) and who have a verified phone on their account.
+// They may log in with either. Nobody if ADMINS isn't set.
+const adminEmails = () => (process.env.ADMINS ?? '').split(',').map(a => normaliseAddress(a)).filter(a => a && isEmail(a));
+const isAdminUser = (user) => !!user?.email && !!user.phone && adminEmails().includes(user.email);
+// Whether an address belongs to an app admin's account.
+const isAdminAddress = async (address) => isAdminUser(await findUser(address));
+// The admins' accounts, in the order of ADMINS (the release check texts the first one's phone).
+async function adminUsers() {
+  const emails = adminEmails();
+  if (!emails.length) return [];
+  const { rows } = await db.execute({
+    sql: 'SELECT * FROM users WHERE email IN (SELECT value FROM json_each(?)) AND phone IS NOT NULL', args: [JSON.stringify(emails)],
+  });
+  return rows.sort((a, b) => emails.indexOf(a.email) - emails.indexOf(b.email));
+}
 
 // Test rounds print their messages instead of sending them. The live site gets a line built from the fields
 // below, never from the message: names and numbers are masked, round titles and private links are left out.
@@ -218,7 +229,9 @@ async function getLogin(req) {
 }
 
 const hasAddress = (login, address) => !!login && login.addresses.includes(address);
-const loginIsAdmin = (login) => !!login && login.addresses.some(isAppAdmin);
+// An admin's email in ADMINS, logged in: an admin once their account has a phone too, until then asked to add it.
+const loginIsAdminCandidate = (login) => !!login && login.addresses.some(a => adminEmails().includes(a));
+const loginIsAdmin = (login) => loginIsAdminCandidate(login) && login.addresses.some(a => !isEmail(a));
 
 // A readable hint for the start page: whether this browser is logged in, owns a round, or is an app admin,
 // so the page shows the right form from the first moment instead of changing a moment later.
@@ -1095,7 +1108,7 @@ app.post('/api/owner/otp/request', async (req, res) => {
 
   // A code by SMS only for app admins and numbers in a round that may send SMS. Everyone else uses email.
   // On the login form, say nothing, so the answer doesn't reveal which numbers are in such a round.
-  if (!isEmail(normalised) && !(smsEnabled() && (isAppAdmin(normalised) || (await inSmsRound(normalised))))) {
+  if (!isEmail(normalised) && !(smsEnabled() && ((await isAdminAddress(normalised)) || (await inSmsRound(normalised))))) {
     return forCreate ? smsOff(res) : res.json({ success: true });
   }
 
@@ -1144,7 +1157,7 @@ app.post('/api/account/address/code', async (req, res) => {
     return res.status(409).json({ error: ADDRESS_REFUSALS[`has_${kind}`], code: `has_${kind}` });
   }
   // A code by SMS only where SMS is allowed: app admins, and numbers in a round that may send SMS.
-  if (kind === 'phone' && !(smsEnabled() && (loginIsAdmin(login) || isAppAdmin(normalised) || (await inSmsRound(normalised))))) {
+  if (kind === 'phone' && !(smsEnabled() && (loginIsAdminCandidate(login) || (await inSmsRound(normalised))))) {
     return smsOff(res);
   }
   if (await sendCode(req, res, normalised, { lang: cleanLang(req.body.lang) })) res.json({ success: true });
@@ -1367,6 +1380,8 @@ app.get('/api/my-draws', async (req, res) => {
   res.json({
     phone: session.address, email: session.addresses.find(isEmail) ?? null, userPhone: session.addresses.find(a => !isEmail(a)) ?? null,
     draws, isAppAdmin: loginIsAdmin(session),
+    // An admin by email who still has to add their phone.
+    adminNeedsPhone: loginIsAdminCandidate(session) && !loginIsAdmin(session),
   });
 });
 
@@ -1456,8 +1471,8 @@ function mayCheckRelease(req, res, next) {
 
 app.post('/api/release-check/sms', mayCheckRelease, async (req, res) => {
   if (!smsEnabled()) return res.status(409).json({ error: 'SMS is off (SMS_ENABLED).' });
-  const [phone] = adminPhones().filter(a => !isEmail(a));
-  if (!phone) return res.status(409).json({ error: 'ADMIN_PHONES has no phone number.' });
+  const phone = (await adminUsers())[0]?.phone;
+  if (!phone) return res.status(409).json({ error: 'No app admin with a phone (ADMINS).' });
   try {
     await takeSmsSlot('release_check', { phone });
   } catch (err) {
@@ -1477,7 +1492,7 @@ app.get('/api/release-check/sms/:id', mayCheckRelease, async (req, res) => {
   if (!/^SM[0-9a-f]{32}$/.test(req.params.id)) return res.status(404).json({ error: 'Not found.' });
   try {
     const { status, errorCode, to } = await deliveryStatus(req.params.id);
-    if (to !== adminPhones().filter(a => !isEmail(a))[0]) return res.status(404).json({ error: 'Not found.' });
+    if (to !== (await adminUsers())[0]?.phone) return res.status(404).json({ error: 'Not found.' });
     res.json({ status, errorCode: errorCode ?? null });
   } catch (err) {
     res.status(502).json({ error: `Twilio did not give the status${err.code ? ` (code ${err.code})` : ''}. The key may not be allowed to read messages.` });

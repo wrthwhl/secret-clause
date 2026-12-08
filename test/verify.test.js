@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
 import request from 'supertest';
+import { seedAdmin, ADMIN, ADMIN_EMAIL } from './admin.js';
 import { db, initDb, linkHash, linkUsers } from '../src/db.js';
 
 vi.mock('../src/sms.js', async (importOriginal) => {
@@ -12,13 +13,13 @@ const { default: app } = await import('../src/app.js');
 const PHONE = '+41791000001';
 // Someone who isn't in a round that may send SMS logs in by email.
 const EMAIL = 'me@example.ch';
-const ADMIN = '+41700000000';
 
 beforeAll(initDb);
 beforeEach(async () => {
   for (const t of ['sms_slots', 'sms_blocks', 'join_links', 'join_issues', 'sms_log', 'owner_otps', 'owner_sessions', 'assignments', 'participants', 'draws', 'users']) {
     await db.execute(`DELETE FROM ${t}`);
   }
+  await seedAdmin();
   vi.clearAllMocks();
 });
 
@@ -517,17 +518,40 @@ describe('app admins', () => {
   });
 
   it('are nobody when the list is empty', async () => {
-    const prev = process.env.ADMIN_PHONES;
+    const prev = process.env.ADMINS;
     // The former admin's number is in a round that may send SMS, so it can still log in.
     await db.execute("INSERT INTO draws (sms_allowed, id, name, slug, admin_token, owner_name) VALUES (1, 9, 'S', 's9', 'admin9', 'S')");
     await db.execute({ sql: "INSERT INTO participants (draw_id, name, phone, token, token_expires_at) VALUES (9, 'A', ?, 't9', '2099-01-01')", args: [ADMIN] });
     try {
       for (const v of [undefined, '', ' , ']) {
         await db.execute('DELETE FROM sms_slots');
-        if (v === undefined) delete process.env.ADMIN_PHONES; else process.env.ADMIN_PHONES = v;
+        if (v === undefined) delete process.env.ADMINS; else process.env.ADMINS = v;
         expect((await create(ADMIN)).status).toBe(403);
       }
-    } finally { process.env.ADMIN_PHONES = prev; }
+    } finally { process.env.ADMINS = prev; }
+  });
+
+  it('need their phone on their account: until then, the page asks for it', async () => {
+    await db.execute('DELETE FROM users');
+    const cookie = await login(ADMIN_EMAIL);
+    const me = async () => (await request(app).get('/api/my-draws').set('Cookie', cookie)).body;
+    expect(await me()).toMatchObject({ isAppAdmin: false, adminNeedsPhone: true });
+    expect((await post('/api/draws', { name: 'T', ownerName: 'O', isTest: true }, cookie)).status).toBe(403);
+    // Unknown to every round, the phone still gets its code by SMS: the account is an admin's.
+    expect((await post('/api/account/address/code', { phone: ADMIN }, cookie)).status).toBe(200);
+    expect(sendSms).toHaveBeenCalledOnce();
+    const code = (await db.execute({ sql: 'SELECT code FROM owner_otps WHERE phone = ? ORDER BY id DESC', args: [ADMIN] })).rows[0].code;
+    expect((await post('/api/account/address/verify', { phone: ADMIN, code }, cookie)).status).toBe(200);
+    expect(await me()).toMatchObject({ isAppAdmin: true, adminNeedsPhone: false });
+    // Now the phone logs in by SMS, and as admin.
+    expect((await request(app).get('/api/my-draws').set('Cookie', await login(ADMIN))).body.isAppAdmin).toBe(true);
+  });
+
+  it('a phone that is not on an admin account gets no admin rights, nor an SMS code', async () => {
+    await db.execute('DELETE FROM users');
+    await db.execute("INSERT INTO users (phone) VALUES ('+41700000000')");
+    expect((await post('/api/owner/otp/request', { phone: ADMIN })).status).toBe(200);
+    expect(sendSms).not.toHaveBeenCalled();
   });
 
   it('test messages stay out of the live log, except as a masked line', async () => {

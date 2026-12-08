@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import request from 'supertest';
 import { db, initDb } from '../src/db.js';
+import { seedAdmin, ADMIN } from './admin.js';
 
 vi.mock('../src/sms.js', async (importOriginal) => ({ ...await importOriginal(), sendSms: vi.fn(), deliveryStatus: vi.fn() }));
 const { sendSms, deliveryStatus } = await import('../src/sms.js');
@@ -8,11 +9,12 @@ const { default: app } = await import('../src/app.js');
 
 const SECRET = 's'.repeat(32);
 const ID = `SM${'0'.repeat(32)}`;
-const ADMIN = '+41700000000'; // in test/setup.js
 
 beforeAll(initDb);
 beforeEach(async () => {
   await db.execute('DELETE FROM sms_slots');
+  await db.execute('DELETE FROM users');
+  await seedAdmin();
   vi.stubEnv('RELEASE_CHECK_SECRET', SECRET);
   vi.clearAllMocks();
   sendSms.mockResolvedValue({ sid: ID });
@@ -25,7 +27,9 @@ const status = (id = ID, secret = SECRET) => request(app).get(`/api/release-chec
 
 describe('release check', () => {
   it('always texts the first app admin, whatever is sent', async () => {
-    vi.stubEnv('ADMIN_PHONES', ' 070 000 00 00, +41700000001');
+    // A second admin, listed after the first: the check still texts the first one.
+    await db.execute("INSERT INTO users (email, phone) VALUES ('second@example.ch', '+41700000001')");
+    vi.stubEnv('ADMINS', ' Admin@Example.ch , second@example.ch');
     expect((await send(SECRET, { phone: '+41791234567', to: '+41791234567' })).body).toEqual({ id: ID });
     expect(sendSms).toHaveBeenCalledOnce();
     expect(sendSms.mock.calls[0][0]).toBe(ADMIN);
@@ -62,9 +66,14 @@ describe('release check', () => {
   });
 
   it('says so when there is no app admin or Twilio refuses, without passing on its text', async () => {
-    vi.stubEnv('ADMIN_PHONES', ' , ');
+    vi.stubEnv('ADMINS', ' , ');
     expect((await send()).status).toBe(409);
-    vi.stubEnv('ADMIN_PHONES', ADMIN);
+    // An admin without a phone on their account isn't enough either.
+    vi.stubEnv('ADMINS', 'nophone@example.ch');
+    await db.execute("INSERT INTO users (email) VALUES ('nophone@example.ch')");
+    expect((await send()).status).toBe(409);
+    vi.unstubAllEnvs();
+    vi.stubEnv('RELEASE_CHECK_SECRET', SECRET);
     sendSms.mockRejectedValue(Object.assign(new Error(`number ${ADMIN}`), { code: 21211 }));
     const r = await send();
     expect(r.status).toBe(502);

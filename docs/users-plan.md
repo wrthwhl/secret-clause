@@ -119,9 +119,15 @@ without choosing to. Each user has a setting (wording to be agreed in step 4):
 
 ## Status
 - Step 1 done: users table, logins and rounds point to users, conversion at start. `my-draws` also returns
-  `email` and `userPhone`. Admin checks still use `ADMIN_PHONES`, on any address of the user (until step 3).
+  `email` and `userPhone`. (Admin checks moved to `ADMINS` in step 3.)
 - Step 2 done: `POST /api/account/address/code` and `/verify` ({email|phone, code}). Refusals by code:
   `has_email`, `has_phone`, `merge_conflict`, `sms_off`. A merge keeps the account if either one was kept,
   otherwise the longer time. Changing an address you already have is not possible yet.
 - Removing an address: `POST /api/account/address/remove` ({email|phone}). Refusals: `last_address`, `not_yours`.
   An organiser's phone on their account now also counts for SMS logins in their own SMS rounds.
+- Step 3 done: `ADMINS` (emails) replaces `ADMIN_PHONES`. Admin = email in `ADMINS` and a phone on the account.
+  An admin by email without a phone may add it by SMS; `my-draws` returns `adminNeedsPhone`. The release check texts
+  the first listed admin's phone; low-email warnings go to the `ADMINS` emails unless `ALERT_EMAIL` is set.
+  The e2e tests need the admin's account (email and phone) seeded: to do with step 4.
+- Before the push, on Netlify: set `ADMINS`, remove `ADMIN_PHONES`. After it: log in by phone and add your email
+  (or the other way round), or the release check has no phone to text.

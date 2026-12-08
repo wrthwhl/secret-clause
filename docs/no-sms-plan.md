@@ -30,7 +30,7 @@ Almost every use of the phone is *"is this the same as that?"*. A column that ho
 - **Limits** (`src/sms-limits.js`): the same slots and limits work per address. Email gets its own daily cap for the whole app (much higher, since it costs nearly nothing), so a flood of emails can't use up the SMS budget or the other way round.
 - **Setting `SMS_ENABLED=0`:** phone numbers are refused with a clear message, so no SMS can ever be sent. Twilio stays optional.
 - **Columns:** keep the names (`phone`, `owner_phone`, …) and only change what they may hold, or rename them to `address` in one migration. I'd keep the names for now: less risk, and the code comment explains it.
-- **Admin addresses** (`ADMIN_PHONES`) may also be emails.
+- **Admin addresses**: replaced by `ADMINS` (emails) and accounts, see `docs/users-plan.md`.
 
 ### Pages
 - Every phone field (log in, create, join by link, add a person, "check my invitation") becomes **"Phone or email"**, or **"Email"** alone when SMS is off. `type="text"` with the right keyboard hint is the hard part on phones; one field is simpler than two.

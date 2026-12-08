@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import request from 'supertest';
+import { seedAdmin, ADMIN } from './admin.js';
 import { db, initDb, linkHash } from '../src/db.js';
 
 vi.mock('../src/sms.js', async (importOriginal) => ({ ...(await importOriginal()), sendSms: vi.fn().mockResolvedValue({}) }));
@@ -9,13 +10,13 @@ const { sendEmail } = await import('../src/email.js');
 const { default: app } = await import('../src/app.js');
 const { takeSmsSlot } = await import('../src/sms-limits.js');
 
-const ADMIN = '+41700000000';
 
 beforeAll(initDb);
 beforeEach(async () => {
   for (const t of ['email_alerts', 'sms_slots', 'sms_blocks', 'join_links', 'join_issues', 'sms_log', 'owner_otps', 'owner_sessions', 'assignments', 'participants', 'draws', 'users']) {
     await db.execute(`DELETE FROM ${t}`);
   }
+  await seedAdmin();
   vi.clearAllMocks();
 });
 afterEach(() => {
@@ -229,14 +230,26 @@ describe('running low on emails', () => {
     expect(warnings()).toHaveLength(1);
   });
 
-  it('without ALERT_EMAIL, warns the app admins with an email address, or only logs', async () => {
+  it('without ALERT_EMAIL, warns the emails in ADMINS, or only logs', async () => {
     process.env.EMAIL_DAILY_LIMIT = '10';
     await sent(5);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await post('/api/owner/otp/request', { email: 'anna@example.ch' });
     expect(warn.mock.calls.join()).toContain('Emails running low: 6 of 10 used (day)');
-    expect(sendEmail).toHaveBeenCalledOnce(); // only the code: ADMIN_PHONES has no email address
-    warn.mockRestore();
+    expect(sendEmail.mock.calls.map(c => c[0])).toEqual(['anna@example.ch', 'admin@example.ch']);
+
+    await db.execute('DELETE FROM email_alerts');
+    vi.clearAllMocks();
+    const admins = process.env.ADMINS;
+    process.env.ADMINS = '';
+    try {
+      await post('/api/owner/otp/request', { email: 'bert@example.ch' });
+      expect(sendEmail.mock.calls.map(c => c[0])).toEqual(['bert@example.ch']); // only the code
+      expect(warn.mock.calls.join()).toContain('Emails running low');
+    } finally {
+      process.env.ADMINS = admins;
+      warn.mockRestore();
+    }
   });
 
   it('shows app admins, and only them, how much is used', async () => {

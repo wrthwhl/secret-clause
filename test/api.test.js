@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest';
 import request from 'supertest';
 import { db, initDb } from '../src/db.js';
 import app, { previewImage } from '../src/app.js';
+import { seedAdmin } from './admin.js';
 
 // Replace sendSms with a spy — keeps real message formatters, blocks actual HTTP calls.
 vi.mock('../src/sms.js', async (importOriginal) => {
@@ -52,6 +53,7 @@ afterEach(async () => {
 let orgCookie = null;
 async function organiserCookie(phone = '+41700000000') {
   if (orgCookie && phone === '+41700000000') return orgCookie;
+  await seedAdmin(); // the default organiser is the app admin: their account has their email and this phone
   // DEV_LOG_OTP keeps this helper's own login code out of the SMS mock that tests count.
   const prev = process.env.DEV_LOG_OTP;
   process.env.DEV_LOG_OTP = '1';

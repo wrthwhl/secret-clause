@@ -18,5 +18,7 @@ process.env.SMS_ENABLED = '1';
 // Disable creation secret by default
 delete process.env.CREATION_SECRET;
 
-// The phone the tests' organiser logs in with; test rounds are for app admins only.
-process.env.ADMIN_PHONES = '+41 70 000 00 00';
+// The app admin: their email is in ADMINS; tests add their account with the phone (test/admin.js).
+// Test rounds are for app admins only.
+process.env.ADMINS = 'admin@example.ch';
+delete process.env.ADMIN_PHONES;
