@@ -77,9 +77,12 @@ without choosing to. Each user has a setting (wording to be agreed in step 4):
   (HMAC with a secret kept outside the database, `PAIR_SECRET`; a plain hash isn't enough, as phone numbers
   are few enough to try them all). With accounts, one hash for every combination of the two people's addresses
   (email and phone), so a change of address between years doesn't matter.
+- One fingerprint per pair, never one per person: a row can't show that the same person was in several rounds.
+- A draw checks every combination of both people's addresses as they are then. A new address is covered as long as
+  one address is shared with the earlier draw; someone who swapped every address isn't recognised.
 - Later draws avoid those pairs where possible. If the group is too small, it draws anyway.
-- Open: how long pairs are avoided and kept (longer than 13 months), and whether a participant's account deletion
-  removes them.
+- **How far back** is set per round by the organiser. Fingerprints are kept as long as the longest setting allowed
+  (open: the maximum, e.g. 5 years).
 
 ## Going live
 
