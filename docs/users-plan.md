@@ -131,3 +131,11 @@ without choosing to. Each user has a setting (wording to be agreed in step 4):
   The e2e tests need the admin's account (email and phone) seeded: to do with step 4.
 - Before the push, on Netlify: set `ADMINS`, remove `ADMIN_PHONES`. After it: log in by phone and add your email
   (or the other way round), or the release check has no phone to text.
+- Step 4 done (part): `POST /api/account/settings` ({deleteAfterDays: 7–730 or null}); `my-draws` returns
+  `deleteAfterDays`. The daily cleanup (`deleteUnusedAccounts` in `src/cleanup.js`) deletes accounts past their
+  time since the last login (or since they were made) that organise no round and whose addresses are in no round
+  (any status). Admins are kept. `POST /api/account/delete` ({confirm: true}) deletes the account and its logins;
+  refused with `owns_rounds` (and the rounds) while the person organises one.
+- Still to build, each needs wording first: handing a round over or deleting it (with the message to participants
+  and the note at the old link), the warning email before an account is deleted, the optional end date, and the
+  pair fingerprints with consent.

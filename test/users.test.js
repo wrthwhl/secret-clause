@@ -1,10 +1,12 @@
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
 import request from 'supertest';
 import { db, initDb, linkUsers } from '../src/db.js';
+import { seedAdmin } from './admin.js';
 
 vi.mock('../src/sms.js', async (importOriginal) => ({ ...(await importOriginal()), sendSms: vi.fn().mockResolvedValue({}) }));
 vi.mock('../src/email.js', async (importOriginal) => ({ ...(await importOriginal()), sendEmail: vi.fn().mockResolvedValue({}) }));
 const { default: app } = await import('../src/app.js');
+const { deleteUnusedAccounts } = await import('../src/cleanup.js');
 
 beforeAll(initDb);
 beforeEach(async () => {
@@ -266,5 +268,71 @@ describe('removing an address', () => {
     expect([other.status, other.body.code]).toEqual([404, 'not_yours']);
     expect((await remove(null, { email: 'anna@example.ch' })).status).toBe(401);
     expect(await users()).toHaveLength(2);
+  });
+});
+
+describe('cleanup setting and deleting an account', () => {
+  const settings = (cookie, body) => post('/api/account/settings', body, cookie);
+  // Pretends the last login was this many days ago.
+  const lastLogin = (days, where = '1 = 1') => db.execute(`UPDATE users SET last_login_at = datetime('now', '-${days} days') WHERE ${where}`);
+
+  it('the setting is 28 days by default, may be 7 to 730 days or off, and needs a login', async () => {
+    const cookie = await login('anna@example.ch');
+    expect((await get('/api/my-draws', cookie)).body.deleteAfterDays).toBe(28);
+    for (const bad of [6, 731, 30.5, '30', undefined]) {
+      expect((await settings(cookie, { deleteAfterDays: bad })).body.code).toBe('invalid_days');
+    }
+    expect((await settings(cookie, { deleteAfterDays: 90 })).body).toEqual({ success: true, deleteAfterDays: 90 });
+    expect((await settings(cookie, { deleteAfterDays: null })).status).toBe(200);
+    expect((await get('/api/my-draws', cookie)).body.deleteAfterDays).toBeNull();
+    expect((await settings(null, { deleteAfterDays: 30 })).status).toBe(401);
+  });
+
+  it('deletes accounts past their time and in no round; keeps the rest', async () => {
+    await login('old@example.ch');            // past its time, in no round: goes
+    await login('recent@example.ch');         // logged in lately: stays
+    await login('keep@example.ch');           // chose to keep it: stays
+    const organiser = await login('org@example.ch'); // organises a round: stays
+    await newRound(organiser);
+    await login('player@example.ch');         // takes part in a round: stays
+    await db.execute(`INSERT INTO participants (draw_id, name, phone, token, status, token_expires_at)
+      VALUES ((SELECT id FROM draws), 'P', 'player@example.ch', 'tok-p', 'declined', '2099-01-01')`);
+    await seedAdmin();                        // an admin: stays
+    await lastLogin(40);
+    await lastLogin(3, "email = 'recent@example.ch'");
+    await db.execute("UPDATE users SET delete_after_days = NULL WHERE email = 'keep@example.ch'");
+
+    expect(await deleteUnusedAccounts()).toBe(1);
+    expect((await users()).map(u => u.email).sort())
+      .toEqual(['admin@example.ch', 'keep@example.ch', 'org@example.ch', 'player@example.ch', 'recent@example.ch']);
+    expect((await db.execute("SELECT COUNT(*) AS n FROM owner_sessions WHERE phone = 'old@example.ch'")).rows[0].n).toBe(0);
+    expect(await deleteUnusedAccounts()).toBe(0);
+  });
+
+  it('counts from when the account was made if it never logged in, and follows each own setting', async () => {
+    await db.execute("INSERT INTO users (email, delete_after_days, created_at) VALUES ('a@example.ch', 7, datetime('now', '-8 days'))");
+    await db.execute("INSERT INTO users (email, delete_after_days, created_at) VALUES ('b@example.ch', 30, datetime('now', '-8 days'))");
+    expect(await deleteUnusedAccounts()).toBe(1);
+    expect((await users()).map(u => u.email)).toEqual(['b@example.ch']);
+  });
+
+  it('"Delete my account" needs a confirmation, deletes the account and its logins, and logs out', async () => {
+    const cookie = await login('anna@example.ch');
+    const other = await login('anna@example.ch');
+    expect((await post('/api/account/delete', {}, cookie)).body.code).toBe('confirm');
+    const r = await post('/api/account/delete', { confirm: true }, cookie);
+    expect(r.body).toEqual({ success: true });
+    expect(r.headers['set-cookie'].join()).toMatch(/sc_owner=;/);
+    expect(await users()).toHaveLength(0);
+    expect((await get('/api/my-draws', other)).status).toBe(401);
+    expect((await post('/api/account/delete', { confirm: true })).status).toBe(401);
+  });
+
+  it('is refused while the person organises a round, naming the rounds', async () => {
+    const cookie = await login('anna@example.ch');
+    await newRound(cookie, 'Familie');
+    const r = await post('/api/account/delete', { confirm: true }, cookie);
+    expect([r.status, r.body.code, r.body.rounds.map(d => d.name)]).toEqual([409, 'owns_rounds', ['Familie']]);
+    expect(await users()).toHaveLength(1);
   });
 });

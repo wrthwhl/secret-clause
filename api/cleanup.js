@@ -1,11 +1,12 @@
-// Runs once a day on Netlify (a scheduled function), independent of visits: deletes old rounds.
+// Runs once a day on Netlify (a scheduled function), independent of visits: deletes old rounds, then unused accounts.
 import { initDb } from '../src/db.js';
-import { deleteOldRounds } from '../src/cleanup.js';
+import { deleteOldRounds, deleteUnusedAccounts } from '../src/cleanup.js';
 
 export default async () => {
   await initDb();
   const deleted = await deleteOldRounds();
-  console.log(`Cleanup: ${deleted} old round(s) deleted.`);
+  const accounts = await deleteUnusedAccounts();
+  console.log(`Cleanup: ${deleted} old round(s) and ${accounts} unused account(s) deleted.`);
   return new Response(null, { status: 204 });
 };
 

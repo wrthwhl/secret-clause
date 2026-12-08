@@ -4,7 +4,7 @@ import cookieParser from 'cookie-parser';
 import { createHash, randomInt, timingSafeEqual } from 'crypto';
 import { join } from 'path';
 import { readFile } from 'fs/promises';
-import { db, tokenExpiry, linkHash, findUser, userFor, addAddress, removeAddress } from './db.js';
+import { db, tokenExpiry, linkHash, findUser, userFor, addAddress, removeAddress, deleteUser } from './db.js';
 import { nanoid } from 'nanoid';
 import { drawAssignments, isValidDraw } from './draw.js';
 import { sendSms, deliveryStatus, RELEASE_CHECK_MESSAGE, assignmentMessage, otpMessage, inviteMessage, addedMessage } from './sms.js';
@@ -12,6 +12,7 @@ import { normaliseAddress, isValidAddress, isEmail } from '../public/address.js'
 import { sendEmail, otpEmail, inviteEmail, assignmentEmail, warningEmail } from './email.js';
 import { takeSmsSlot, clientIp, SmsLimitError, unlinkSmsSlot, linkCounts, usage } from './sms-limits.js';
 import { maskName, maskAddress } from './mask.js';
+import { adminEmails } from './admins.js';
 
 const app = express();
 const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
@@ -134,7 +135,6 @@ const addressOf = (body) => normaliseAddress(String(body?.email || body?.phone |
 
 // App admins: users whose email is in ADMINS (comma-separated) and who have a verified phone on their account.
 // They may log in with either. Nobody if ADMINS isn't set.
-const adminEmails = () => (process.env.ADMINS ?? '').split(',').map(a => normaliseAddress(a)).filter(a => a && isEmail(a));
 const isAdminUser = (user) => !!user?.email && !!user.phone && adminEmails().includes(user.email);
 // Whether an address belongs to an app admin's account.
 const isAdminAddress = async (address) => isAdminUser(await findUser(address));
@@ -203,7 +203,8 @@ async function getSession(req) {
   const sessionToken = req.cookies?.[OWNER_COOKIE_NAME];
   if (!sessionToken) return null;
   const { rows } = await db.execute({
-    sql: `SELECT s.phone, s.participant_id, u.id AS user_id, s.created_at, u.email AS user_email, u.phone AS user_phone
+    sql: `SELECT s.phone, s.participant_id, u.id AS user_id, s.created_at, u.email AS user_email, u.phone AS user_phone,
+                 u.delete_after_days
           FROM owner_sessions s LEFT JOIN users u ON u.id = s.user_id
           WHERE s.token = ? AND s.created_at > datetime('now', '-28 days')`,
     args: [sessionToken],
@@ -218,6 +219,7 @@ async function getSession(req) {
     participantId,
     userId: participantId === null ? Number(row.user_id) : null,
     addresses: participantId === null ? [row.user_email, row.user_phone].filter(Boolean) : [],
+    deleteAfterDays: row.delete_after_days == null ? null : Number(row.delete_after_days),
     endsAt: Date.parse(`${row.created_at.replace(' ', 'T')}Z`) + COOKIE_MAX_AGE, // created_at is UTC
   };
 }
@@ -1195,6 +1197,41 @@ app.post('/api/account/address/remove', async (req, res) => {
   res.json({ success: true, loggedOut });
 });
 
+// ── Account: cleanup setting and deleting it ──────────────────────────────────
+
+// How many days after the last login an account in no round is deleted (see src/cleanup.js). null keeps it.
+export const DELETE_AFTER_DAYS = { min: 7, max: 730 };
+
+app.post('/api/account/settings', async (req, res) => {
+  const login = await getLogin(req);
+  if (!login) return res.status(401).json({ error: 'Not logged in.' });
+  const { deleteAfterDays: days } = req.body ?? {};
+  if (days !== null && !(Number.isInteger(days) && days >= DELETE_AFTER_DAYS.min && days <= DELETE_AFTER_DAYS.max)) {
+    return res.status(400).json({ error: `deleteAfterDays must be null or ${DELETE_AFTER_DAYS.min} to ${DELETE_AFTER_DAYS.max}.`, code: 'invalid_days' });
+  }
+  await db.execute({ sql: 'UPDATE users SET delete_after_days = ? WHERE id = ?', args: [days, login.userId] });
+  res.json({ success: true, deleteAfterDays: days });
+});
+
+// Deletes the account and its logins at once. Someone who organises a round must first hand it over or delete it
+// (not built yet): until then this is refused, with the rounds named.
+app.post('/api/account/delete', async (req, res) => {
+  const login = await getLogin(req);
+  if (!login) return res.status(401).json({ error: 'Not logged in.' });
+  if (req.body?.confirm !== true) return res.status(400).json({ error: 'Please confirm.', code: 'confirm' });
+  const { rows: owned } = await db.execute({ sql: 'SELECT name, slug FROM draws WHERE owner_user_id = ? ORDER BY created_at', args: [login.userId] });
+  if (owned.length) {
+    return res.status(409).json({
+      error: 'You organise rounds. Hand them over or delete them first.', code: 'owns_rounds',
+      rounds: owned.map(d => ({ name: d.name, slug: d.slug })),
+    });
+  }
+  await deleteUser(login.userId);
+  res.clearCookie(OWNER_COOKIE_NAME);
+  res.clearCookie(HINT_COOKIE_NAME);
+  res.json({ success: true });
+});
+
 // ── Round pages (/r/:slug, /admin/:slug) ───────────────────────────────────
 
 // Who the current session is within a round: its participant row (if any) and whether it owns the round.
@@ -1382,6 +1419,8 @@ app.get('/api/my-draws', async (req, res) => {
     draws, isAppAdmin: loginIsAdmin(session),
     // An admin by email who still has to add their phone.
     adminNeedsPhone: loginIsAdminCandidate(session) && !loginIsAdmin(session),
+    // Days after the last login the account is deleted once it's in no round; null: kept.
+    deleteAfterDays: session.deleteAfterDays,
   });
 });
 

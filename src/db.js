@@ -323,6 +323,14 @@ export async function removeAddress(userId, address) {
   return 'removed';
 }
 
+// Deletes a user and their logins. Rounds they take part in keep their address as round data.
+export async function deleteUser(userId) {
+  await db.batch([
+    { sql: 'DELETE FROM owner_sessions WHERE user_id = ?', args: [userId] },
+    { sql: 'DELETE FROM users WHERE id = ?', args: [userId] },
+  ], 'write');
+}
+
 // Makes users for organisers and logins from before users existed, and links their rounds and logins to them.
 // Safe to run again: it only looks at rounds and logins without a user.
 export async function linkUsers() {
