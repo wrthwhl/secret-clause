@@ -1,0 +1,129 @@
+import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
+import request from 'supertest';
+import { db, initDb, linkUsers } from '../src/db.js';
+
+vi.mock('../src/sms.js', async (importOriginal) => ({ ...(await importOriginal()), sendSms: vi.fn().mockResolvedValue({}) }));
+vi.mock('../src/email.js', async (importOriginal) => ({ ...(await importOriginal()), sendEmail: vi.fn().mockResolvedValue({}) }));
+const { default: app } = await import('../src/app.js');
+
+beforeAll(initDb);
+beforeEach(async () => {
+  for (const t of ['sms_slots', 'sms_blocks', 'join_links', 'join_issues', 'sms_log', 'owner_otps', 'owner_sessions', 'assignments', 'participants', 'draws', 'users']) {
+    await db.execute(`DELETE FROM ${t}`);
+  }
+  vi.clearAllMocks();
+});
+
+const post = (path, body, cookie) => {
+  const r = request(app).post(path);
+  return (cookie ? r.set('Cookie', cookie) : r).send(body);
+};
+const get = (path, cookie) => request(app).get(path).set('Cookie', cookie);
+const latestCode = async (address) => (await db.execute({
+  sql: 'SELECT code FROM owner_otps WHERE phone = ? ORDER BY id DESC LIMIT 1', args: [address],
+})).rows[0]?.code;
+const cookieOf = (r) => r.headers['set-cookie'].find(c => c.startsWith('sc_owner=')).split(';')[0];
+async function login(address, extra = {}) {
+  expect((await post('/api/owner/otp/request', { email: address, ...extra })).status).toBe(200);
+  return cookieOf(await post('/api/owner/otp/verify', { email: address, code: await latestCode(address), ...extra }));
+}
+const users = async () => (await db.execute('SELECT * FROM users ORDER BY id')).rows;
+const newRound = async (cookie, name = 'Familie') =>
+  (await post('/api/draws', { name, ownerName: 'Marco', inviteMode: 'relaxed' }, cookie)).body.adminToken;
+
+describe('users', () => {
+  it('a login makes a user once, with the language used, and logging in again finds the same user', async () => {
+    await login('anna@example.ch', { lang: 'en' });
+    await login('anna@example.ch');
+    const all = await users();
+    expect(all).toHaveLength(1);
+    expect(all[0]).toMatchObject({ email: 'anna@example.ch', phone: null, lang: 'en', delete_after_days: 28 });
+    expect(all[0].last_login_at).toBeTruthy();
+    const sessions = (await db.execute('SELECT user_id FROM owner_sessions')).rows;
+    expect(sessions.map(s => Number(s.user_id))).toEqual([Number(all[0].id), Number(all[0].id)]);
+  });
+
+  it('a round belongs to the user who made it', async () => {
+    const cookie = await login('anna@example.ch');
+    const token = await newRound(cookie);
+    const [user] = await users();
+    const { rows: [draw] } = await db.execute({ sql: 'SELECT * FROM draws WHERE admin_token = ?', args: [token] });
+    expect(Number(draw.owner_user_id)).toBe(Number(user.id));
+    expect(draw.owner_phone).toBe('anna@example.ch');
+    const mine = (await get('/api/my-draws', cookie)).body;
+    expect(mine.draws.map(d => d.name)).toEqual(['Familie']);
+    expect(mine).toMatchObject({ phone: 'anna@example.ch', email: 'anna@example.ch', userPhone: null });
+    expect((await get(`/api/r/${draw.slug}/admin`, cookie)).body.adminToken).toBe(token);
+  });
+
+  it('logging in with either address of a user reaches the same rounds', async () => {
+    const cookie = await login('anna@example.ch');
+    await newRound(cookie);
+    // Both addresses on one user, as adding an address will do. A phone in an SMS round may get a code by SMS.
+    await db.execute("UPDATE users SET phone = '+41791234567'");
+    const { rows: [draw] } = await db.execute('SELECT * FROM draws');
+    await db.execute({ sql: 'UPDATE draws SET sms_allowed = 1 WHERE id = ?', args: [draw.id] });
+    await db.execute({
+      sql: "INSERT INTO participants (draw_id, name, phone, token, status, token_expires_at) VALUES (?, 'Anna', '+41791234567', 'tok-anna', 'confirmed', '2099-01-01')",
+      args: [draw.id],
+    });
+    expect((await post('/api/owner/otp/request', { phone: '079 123 45 67' })).status).toBe(200);
+    const byPhone = cookieOf(await post('/api/owner/otp/verify', { phone: '+41791234567', code: await latestCode('+41791234567') }));
+    expect(await users()).toHaveLength(1);
+    const mine = (await get('/api/my-draws', byPhone)).body;
+    expect(mine).toMatchObject({ phone: '+41791234567', email: 'anna@example.ch', userPhone: '+41791234567' });
+    expect(mine.draws).toHaveLength(1);
+    expect(mine.draws[0].owner).toBeTruthy();
+    expect(mine.draws[0].participant.status).toBe('confirmed');
+    // The email login sees the round as organiser and, through the phone, as participant too.
+    const byEmail = (await get('/api/my-draws', cookie)).body.draws[0];
+    expect(byEmail.owner && byEmail.participant).toBeTruthy();
+    expect((await get(`/api/r/${draw.slug}/admin`, byPhone)).status).toBe(200);
+  });
+
+  it('a user with no round may still log in', async () => {
+    await login('anna@example.ch');
+    vi.clearAllMocks();
+    process.env.CREATION_SECRET = 'geheim';
+    try {
+      await login('anna@example.ch');
+      expect((await post('/api/owner/otp/request', { email: 'bert@example.ch' })).status).toBe(200);
+      expect(await latestCode('bert@example.ch')).toBeUndefined();
+    } finally {
+      delete process.env.CREATION_SECRET;
+    }
+  });
+
+  it('a login whose user is gone is no login', async () => {
+    const cookie = await login('anna@example.ch');
+    await db.execute('DELETE FROM users');
+    expect((await get('/api/my-draws', cookie)).status).toBe(401);
+  });
+});
+
+describe('rounds and logins from before users', () => {
+  it('get a user at the start, and nobody is logged out', async () => {
+    await db.batch([
+      `INSERT INTO draws (name, slug, admin_token, owner_name, owner_phone) VALUES ('Alt', 'alt', 'alt-admin', 'Marco', '+41791234567')`,
+      `INSERT INTO draws (name, slug, admin_token, owner_name, owner_phone) VALUES ('Alt 2', 'alt2', 'alt2-admin', 'Marco', '+41791234567')`,
+      `INSERT INTO owner_sessions (phone, token) VALUES ('+41791234567', 'old-login')`,
+      `INSERT INTO owner_sessions (phone, token) VALUES ('+41797654321', 'other-login')`,
+      `INSERT INTO participants (draw_id, name, phone, token, status, token_expires_at) VALUES ((SELECT id FROM draws WHERE slug = 'alt'), 'Eva', '+41797654321', 'tok-eva', 'confirmed', '2099-01-01')`,
+      `INSERT INTO owner_sessions (phone, token, participant_id) VALUES ('+41797654321', 'link-login', (SELECT id FROM participants))`,
+    ], 'write');
+    await linkUsers();
+    await linkUsers(); // a second start changes nothing
+    const all = await users();
+    expect(all.map(u => u.phone)).toEqual(['+41791234567', '+41797654321']);
+    const { rows: draws } = await db.execute('SELECT owner_user_id FROM draws');
+    expect(draws.map(d => Number(d.owner_user_id))).toEqual([Number(all[0].id), Number(all[0].id)]);
+    const { rows: link } = await db.execute("SELECT user_id FROM owner_sessions WHERE token = 'link-login'");
+    expect(link[0].user_id).toBeNull();
+
+    const mine = (await get('/api/my-draws', 'sc_owner=old-login')).body;
+    expect(mine.draws.map(d => d.name).sort()).toEqual(['Alt', 'Alt 2']);
+    expect((await get('/api/r/alt/admin', 'sc_owner=old-login')).body.adminToken).toBe('alt-admin');
+    expect((await get('/api/r/alt/admin', 'sc_owner=other-login')).status).toBe(403);
+    expect((await get('/api/my-draws', 'sc_owner=other-login')).body.draws[0].participant.status).toBe('confirmed');
+  });
+});

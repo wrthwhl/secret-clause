@@ -4,7 +4,7 @@ import cookieParser from 'cookie-parser';
 import { createHash, randomInt, timingSafeEqual } from 'crypto';
 import { join } from 'path';
 import { readFile } from 'fs/promises';
-import { db, tokenExpiry, linkHash } from './db.js';
+import { db, tokenExpiry, linkHash, findUser, userFor } from './db.js';
 import { nanoid } from 'nanoid';
 import { drawAssignments, isValidDraw } from './draw.js';
 import { sendSms, deliveryStatus, RELEASE_CHECK_MESSAGE, assignmentMessage, otpMessage, inviteMessage, addedMessage } from './sms.js';
@@ -154,9 +154,9 @@ function testLog(message, { event, roundId, participant, receiver, organiser, ha
   ].filter(Boolean).join(', ')}`);
 }
 
-async function ownsADraw(phone) {
-  if (!phone) return false;
-  const { rows } = await db.execute({ sql: 'SELECT 1 FROM draws WHERE owner_phone = ? LIMIT 1', args: [phone] });
+async function ownsADraw(userId) {
+  if (!userId) return false;
+  const { rows } = await db.execute({ sql: 'SELECT 1 FROM draws WHERE owner_user_id = ? LIMIT 1', args: [userId] });
   return rows.length > 0;
 }
 
@@ -184,28 +184,40 @@ async function participantIdsForLog(phone) {
   return rows.map(r => Number(r.id));
 }
 
-// Sessions come in two kinds: a full login (SMS code, covers every round of that phone) and a
-// link login (SMS link, participantId set, covers only that participant's round).
+// Sessions come in two kinds: a full login (a code, belongs to a user and covers all their rounds) and a
+// link login (a link from a message, participantId set, covers only that participant's round).
+// address: the address they logged in with. addresses: all of the user's addresses (empty for a link login).
 async function getSession(req) {
   const sessionToken = req.cookies?.[OWNER_COOKIE_NAME];
   if (!sessionToken) return null;
   const { rows } = await db.execute({
-    sql: "SELECT phone, participant_id, created_at FROM owner_sessions WHERE token = ? AND created_at > datetime('now', '-28 days')",
+    sql: `SELECT s.phone, s.participant_id, u.id AS user_id, s.created_at, u.email AS user_email, u.phone AS user_phone
+          FROM owner_sessions s LEFT JOIN users u ON u.id = s.user_id
+          WHERE s.token = ? AND s.created_at > datetime('now', '-28 days')`,
     args: [sessionToken],
   });
   if (!rows.length) return null;
+  const row = rows[0];
+  const participantId = row.participant_id == null ? null : Number(row.participant_id);
+  // A full login whose user is gone (deleted) is no login.
+  if (participantId === null && row.user_id == null) return null;
   return {
-    phone: rows[0].phone,
-    participantId: rows[0].participant_id == null ? null : Number(rows[0].participant_id),
-    endsAt: Date.parse(`${rows[0].created_at.replace(' ', 'T')}Z`) + COOKIE_MAX_AGE, // created_at is UTC
+    address: row.phone,
+    participantId,
+    userId: participantId === null ? Number(row.user_id) : null,
+    addresses: participantId === null ? [row.user_email, row.user_phone].filter(Boolean) : [],
+    endsAt: Date.parse(`${row.created_at.replace(' ', 'T')}Z`) + COOKIE_MAX_AGE, // created_at is UTC
   };
 }
 
-// Phone of a full login only; link logins never count as organiser or list access.
-async function getSessionPhone(req) {
+// A full login only; link logins never count as organiser or list access.
+async function getLogin(req) {
   const s = await getSession(req);
-  return s && s.participantId === null ? s.phone : null;
+  return s && s.participantId === null ? s : null;
 }
+
+const hasAddress = (login, address) => !!login && login.addresses.includes(address);
+const loginIsAdmin = (login) => !!login && login.addresses.some(isAppAdmin);
 
 // A readable hint for the start page: whether this browser is logged in, owns a round, or is an app admin,
 // so the page shows the right form from the first moment instead of changing a moment later.
@@ -217,11 +229,20 @@ const setHint = (res, flags, endsAt = Date.now() + COOKIE_MAX_AGE) => res.cookie
   maxAge: Math.max(0, endsAt - Date.now()), sameSite: 'lax', secure: process.env.NODE_ENV === 'production',
 });
 
-async function startSession(res, phone, participantId = null) {
+// A full login (no participantId) logs in the user with that address, made if needed.
+async function startSession(res, address, participantId = null, lang = null) {
+  let userId = null;
+  if (participantId === null) {
+    const user = await userFor(address, lang);
+    userId = user.id;
+    await db.execute({
+      sql: "UPDATE users SET last_login_at = datetime('now'), lang = COALESCE(?, lang) WHERE id = ?", args: [lang, userId],
+    });
+  }
   const sessionToken = nanoid(32);
   await db.execute({
-    sql: 'INSERT INTO owner_sessions (phone, token, participant_id) VALUES (?, ?, ?)',
-    args: [phone, sessionToken, participantId],
+    sql: 'INSERT INTO owner_sessions (phone, token, participant_id, user_id) VALUES (?, ?, ?, ?)',
+    args: [address, sessionToken, participantId, userId],
   });
   res.cookie(OWNER_COOKIE_NAME, sessionToken, {
     maxAge: COOKIE_MAX_AGE,
@@ -432,25 +453,26 @@ export const cleanName = (value, max) =>
 app.post('/api/draws', async (req, res) => {
   const { isTest, inviteMode, autoDraw, creationSecret } = req.body;
   const name = cleanName(req.body.name, 60), ownerName = cleanName(req.body.ownerName, 40);
-  const ownerPhone = await getSessionPhone(req);
+  const login = await getLogin(req);
   // Every round has a verified owner; that login is the organiser's admin access.
-  if (!ownerPhone) return res.status(401).json({ error: 'Please verify your phone number first.' });
+  if (!login) return res.status(401).json({ error: 'Please verify your phone number first.' });
   // Verified organisers who already own a draw were let in by the passphrase once; don't ask again.
-  if (!(await ownsADraw(ownerPhone))) {
+  if (!(await ownsADraw(login.userId))) {
     const pass = await passphraseCheck(req, creationSecret);
     if (pass !== 'ok') return passphraseRefused(res, pass);
   }
   if (!name?.trim() || !ownerName?.trim()) {
     return res.status(400).json({ error: 'Name and owner name are required.' });
   }
-  if (isTest && !isAppAdmin(ownerPhone)) return res.status(403).json({ error: 'Only app admins can create test rounds.' });
+  if (isTest && !loginIsAdmin(login)) return res.status(403).json({ error: 'Only app admins can create test rounds.' });
   const slug = nanoid(8).toLowerCase();
   const adminToken = nanoid(32);
   const mode = inviteMode === 'strict' ? 'strict' : 'relaxed';
   await db.execute({
-    sql: `INSERT INTO draws (name, slug, admin_token, owner_name, is_test, invite_mode, owner_phone, auto_draw, has_join_links)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`,
-    args: [name.trim(), slug, adminToken, ownerName.trim(), isTest ? 1 : 0, mode, ownerPhone, mode === 'strict' && autoDraw === true ? 1 : 0],
+    sql: `INSERT INTO draws (name, slug, admin_token, owner_name, is_test, invite_mode, owner_phone, owner_user_id, auto_draw, has_join_links)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+    args: [name.trim(), slug, adminToken, ownerName.trim(), isTest ? 1 : 0, mode, login.address, login.userId,
+      mode === 'strict' && autoDraw === true ? 1 : 0],
   });
   res.json({
     adminUrl: adminUrl(slug),
@@ -482,9 +504,9 @@ app.get('/api/admin/:token', async (req, res) => {
     sql: 'SELECT id, name, phone, reason, created_at FROM join_issues WHERE draw_id = ? ORDER BY created_at DESC, id DESC', args: [draw.id],
   });
 
-  const sessionPhone = await getSessionPhone(req);
-  const mine = sessionPhone && draw.drawn_at
-    ? participants.find(p => p.phone === sessionPhone && p.status === 'confirmed')
+  const login = await getLogin(req);
+  const mine = login && draw.drawn_at
+    ? participants.find(p => hasAddress(login, p.phone) && p.status === 'confirmed')
     : null;
   // An organiser who takes part sees their own match right after the draw, as on their own page.
   let myReceiver = null;
@@ -529,8 +551,8 @@ app.get('/api/admin/:token', async (req, res) => {
     sms: smsOn(draw),
     smsAllowed: !!draw.sms_allowed,
     smsEnabled: smsEnabled(),
-    isAppAdmin: isAppAdmin(sessionPhone),
-    loggedIn: !!sessionPhone,
+    isAppAdmin: loginIsAdmin(login),
+    loggedIn: !!login,
     myViewUrl: mine ? roundUrl(draw.slug) : null,
     myName: mine?.name ?? null,
     myReceiver,
@@ -735,14 +757,14 @@ app.post('/api/admin/:token/auto-draw', async (req, res) => {
 
 // How much of the email and SMS limits is used, for the app admins' view.
 app.get('/api/app-admin/usage', async (req, res) => {
-  if (!isAppAdmin(await getSessionPhone(req))) return res.status(403).json({ error: 'Only app admins can see this.' });
+  if (!loginIsAdmin(await getLogin(req))) return res.status(403).json({ error: 'Only app admins can see this.' });
   res.json({ ...(await usage()), smsEnabled: smsEnabled() });
 });
 
 // App admins switch SMS on or off for a round. Turning it off doesn't touch anyone already in the round:
 // their messages fail and the organiser sees that, as with any failed SMS.
 app.post('/api/admin/:token/sms', async (req, res) => {
-  if (!isAppAdmin(await getSessionPhone(req))) return res.status(403).json({ error: 'Only app admins can change this.' });
+  if (!loginIsAdmin(await getLogin(req))) return res.status(403).json({ error: 'Only app admins can change this.' });
   const { allowed } = req.body;
   if (typeof allowed !== 'boolean') return res.status(400).json({ error: 'allowed must be true or false.' });
   const { rowsAffected } = await db.execute({
@@ -826,7 +848,8 @@ async function joinChecks(req, res, graceMs = 0) {
   const name = cleanName(req.body.name, 40);
   if (!name?.trim() || !normalised) return void res.status(400).json({ error: 'Name and phone number are required.' });
   if (!isValidAddress(normalised)) return void invalidAddress(res, normalised);
-  const needsSms = !isEmail(normalised) && !draw.is_test && (await getSessionPhone(req)) !== normalised;
+  const login = await getLogin(req);
+  const needsSms = !isEmail(normalised) && !draw.is_test && !hasAddress(login, normalised);
   if (needsSms && !smsOn(draw)) return void smsOff(res);
 
   let existing = null;
@@ -838,7 +861,7 @@ async function joinChecks(req, res, graceMs = 0) {
     existing = rows[0] ?? null;
     if (existing?.status === 'confirmed') return void res.status(409).json({ error: 'This phone number is already registered.' });
   }
-  const needsCode = !draw.is_test && (await getSessionPhone(req)) !== normalised;
+  const needsCode = !draw.is_test && !hasAddress(login, normalised);
   return { draw, name: name.trim(), phone: normalised, existing, needsCode, lang: cleanLang(req.body.lang) };
 }
 
@@ -879,7 +902,7 @@ app.post('/api/draws/:slug/join', async (req, res) => {
   if (j.needsCode) {
     const { code } = req.body;
     if (typeof code !== 'string' || !(await useCode(phone, code))) return res.status(401).json({ error: 'Invalid or expired code.' });
-    await startSession(res, phone);
+    await startSession(res, phone, null, lang);
   }
 
   let saved;
@@ -1077,7 +1100,7 @@ app.post('/api/owner/otp/request', async (req, res) => {
 
   // Only send codes to addresses that organise or take part in a round, or that are about to create one
   // (passphrase-gated), so this endpoint can't be used to message arbitrary addresses.
-  const known = (await ownsADraw(normalised)) || (await isParticipantAnywhere(normalised));
+  const known = !!(await findUser(normalised)) || (await isParticipantAnywhere(normalised));
   const pass = known ? 'ok' : await passphraseCheck(req, creationSecret);
   if (pass !== 'ok') {
     // On the create form, a wrong passphrase must say so (POST /api/draws reveals it anyway).
@@ -1095,7 +1118,7 @@ app.post('/api/owner/otp/verify', async (req, res) => {
   if (!normalised || !code?.trim()) return res.status(400).json({ error: 'Phone and code required.' });
 
   if (!(await useCode(normalised, code))) return res.status(401).json({ error: 'Invalid or expired code.' });
-  await startSession(res, normalised);
+  await startSession(res, normalised, null, cleanLang(req.body.lang));
   res.json({ success: true });
 });
 
@@ -1117,12 +1140,13 @@ async function roundAccess(req, slug) {
     participant = p[0] ?? null;
   } else {
     const { rows: p } = await db.execute({
-      sql: "SELECT * FROM participants WHERE draw_id = ? AND phone = ? AND status <> 'declined' ORDER BY CASE status WHEN 'confirmed' THEN 0 ELSE 1 END LIMIT 1",
-      args: [draw.id, session.phone],
+      sql: `SELECT * FROM participants WHERE draw_id = ? AND phone IN (SELECT value FROM json_each(?)) AND status <> 'declined'
+            ORDER BY CASE status WHEN 'confirmed' THEN 0 ELSE 1 END LIMIT 1`,
+      args: [draw.id, JSON.stringify(session.addresses)],
     });
     participant = p[0] ?? null;
   }
-  const isOwner = session.participantId === null && draw.owner_phone === session.phone;
+  const isOwner = session.participantId === null && Number(draw.owner_user_id) === session.userId;
   if (!participant && !isOwner) return { status: 403, draw };
   return { status: 200, draw, participant, isOwner };
 }
@@ -1141,7 +1165,7 @@ app.post('/api/r/:slug/session', async (req, res) => {
   }
   // Don't downgrade a full login for the same phone to a one-round login.
   const current = await getSession(req);
-  if (current && current.participantId === null && current.phone === p.phone) return res.json({ success: true });
+  if (current && current.participantId === null && current.addresses.includes(p.phone)) return res.json({ success: true });
   await startSession(res, p.phone, Number(p.id));
   res.json({ success: true });
 });
@@ -1223,9 +1247,8 @@ app.post('/api/owner/logout', async (req, res) => {
 });
 
 app.get('/api/my-draws', async (req, res) => {
-  const session = await getSession(req);
-  const phone = session?.participantId === null ? session.phone : null;
-  if (!phone) {
+  const session = await getLogin(req);
+  if (!session) {
     if (req.cookies?.[HINT_COOKIE_NAME]) res.clearCookie(HINT_COOKIE_NAME);
     return res.status(401).json({ error: 'Not logged in.' });
   }
@@ -1241,15 +1264,16 @@ app.get('/api/my-draws', async (req, res) => {
                       AND s.status = 'failed'
                       AND NOT (p.status = 'confirmed' AND s.event IN ('invite', 'invite_resent', 'check_invite'))
                  )) AS failed_count
-          FROM draws d WHERE d.owner_phone = ?`,
-    args: [phone],
+          FROM draws d WHERE d.owner_user_id = ?`,
+    args: [session.userId],
   });
   // Confirmed rows first, so a duplicate pending row (test rounds allow duplicate phones) can't hide one.
   const { rows: joined } = await db.execute({
     sql: `SELECT p.status, d.id, d.name, d.slug, d.drawn_at, d.created_at, d.is_test, d.invite_mode
           FROM participants p JOIN draws d ON d.id = p.draw_id
-          WHERE p.phone = ? AND p.status <> 'declined' ORDER BY CASE p.status WHEN 'confirmed' THEN 0 ELSE 1 END`,
-    args: [phone],
+          WHERE p.phone IN (SELECT value FROM json_each(?)) AND p.status <> 'declined'
+          ORDER BY CASE p.status WHEN 'confirmed' THEN 0 ELSE 1 END`,
+    args: [JSON.stringify(session.addresses)],
   });
 
   const byId = new Map();
@@ -1278,8 +1302,12 @@ app.get('/api/my-draws', async (req, res) => {
   }
 
   const draws = [...byId.values()].sort((a, b) => (b.createdAt > a.createdAt ? 1 : b.createdAt < a.createdAt ? -1 : 0));
-  setHint(res, ['in', owned.length && 'owner', isAppAdmin(phone) && 'admin'], session.endsAt);
-  res.json({ phone, draws, isAppAdmin: isAppAdmin(phone) });
+  setHint(res, ['in', owned.length && 'owner', loginIsAdmin(session) && 'admin'], session.endsAt);
+  // phone: the address they logged in with (the pages show it). email and userPhone: all of their addresses.
+  res.json({
+    phone: session.address, email: session.addresses.find(isEmail) ?? null, userPhone: session.addresses.find(a => !isEmail(a)) ?? null,
+    draws, isAppAdmin: loginIsAdmin(session),
+  });
 });
 
 // ── SPA fallbacks ──────────────────────────────────────────────────────────

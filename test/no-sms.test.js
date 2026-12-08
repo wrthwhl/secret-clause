@@ -13,7 +13,7 @@ const ADMIN = '+41700000000';
 
 beforeAll(initDb);
 beforeEach(async () => {
-  for (const t of ['email_alerts', 'sms_slots', 'sms_blocks', 'join_links', 'join_issues', 'sms_log', 'owner_otps', 'owner_sessions', 'assignments', 'participants', 'draws']) {
+  for (const t of ['email_alerts', 'sms_slots', 'sms_blocks', 'join_links', 'join_issues', 'sms_log', 'owner_otps', 'owner_sessions', 'assignments', 'participants', 'draws', 'users']) {
     await db.execute(`DELETE FROM ${t}`);
   }
   vi.clearAllMocks();

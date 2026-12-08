@@ -40,6 +40,7 @@ afterEach(async () => {
     { sql: 'DELETE FROM assignments', args: [] },
     { sql: 'DELETE FROM participants', args: [] },
     { sql: 'DELETE FROM draws', args: [] },
+    { sql: 'DELETE FROM users', args: [] },
   ], 'write');
   vi.clearAllMocks();
   orgCookie = null;

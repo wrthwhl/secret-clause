@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
 import request from 'supertest';
-import { db, initDb, linkHash } from '../src/db.js';
+import { db, initDb, linkHash, linkUsers } from '../src/db.js';
 
 vi.mock('../src/sms.js', async (importOriginal) => {
   const mod = await importOriginal();
@@ -16,7 +16,7 @@ const ADMIN = '+41700000000';
 
 beforeAll(initDb);
 beforeEach(async () => {
-  for (const t of ['sms_slots', 'sms_blocks', 'join_links', 'join_issues', 'sms_log', 'owner_otps', 'owner_sessions', 'assignments', 'participants', 'draws']) {
+  for (const t of ['sms_slots', 'sms_blocks', 'join_links', 'join_issues', 'sms_log', 'owner_otps', 'owner_sessions', 'assignments', 'participants', 'draws', 'users']) {
     await db.execute(`DELETE FROM ${t}`);
   }
   vi.clearAllMocks();
@@ -482,7 +482,8 @@ describe('too many login codes', () => {
     await round();
     sendSms.mockRejectedValueOnce(new Error('boom'));
     await add();
-    await db.execute("UPDATE draws SET owner_phone = '+41700000000'");
+    await db.execute("UPDATE draws SET owner_phone = '+41700000000', owner_user_id = NULL");
+    await linkUsers();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     for (let i = 0; i < 10; i++) await db.execute("INSERT INTO sms_slots (event, phone) VALUES ('otp', '41791000001')");
     for (let i = 0; i < 2; i++) expect((await post('/api/owner/otp/request', { phone: PHONE })).body.code).toBe('codes_daily');

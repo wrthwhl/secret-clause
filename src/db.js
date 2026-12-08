@@ -2,6 +2,7 @@ import { createClient } from '@libsql/client';
 import { mkdirSync } from 'fs';
 import { createHash } from 'crypto';
 import { normalisePhone } from '../public/phone.js';
+import { isEmail } from '../public/address.js';
 
 const TURSO_URL = process.env.TURSO_DATABASE_URL;
 const DB_PATH = process.env.DB_PATH || './data/secret-clause.db';
@@ -135,6 +136,19 @@ export async function initDb() {
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    -- A person: their verified addresses, at most one email and one phone (see docs/users-plan.md).
+    -- delete_after_days: the cleanup deletes the user that long after their last login, once they are in no round.
+    -- Empty: keep the account.
+    CREATE TABLE IF NOT EXISTS users (
+      id                INTEGER PRIMARY KEY AUTOINCREMENT,
+      email             TEXT UNIQUE,
+      phone             TEXT UNIQUE,
+      lang              TEXT DEFAULT NULL,
+      delete_after_days INTEGER DEFAULT 28,
+      last_login_at     TEXT DEFAULT NULL,
+      created_at        TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
     CREATE TABLE IF NOT EXISTS owner_sessions (
       id             INTEGER PRIMARY KEY AUTOINCREMENT,
       phone          TEXT NOT NULL,
@@ -165,6 +179,10 @@ export async function initDb() {
     `ALTER TABLE sms_slots ADD COLUMN link_id INTEGER DEFAULT NULL`,
     // The language someone used on the site ('de' or 'en'), for their emails. NULL: not known yet.
     `ALTER TABLE participants ADD COLUMN lang TEXT DEFAULT NULL`,
+    // The organiser's user. owner_phone stays as the address they made the round with.
+    `ALTER TABLE draws ADD COLUMN owner_user_id INTEGER DEFAULT NULL`,
+    // The user of a full login; empty for a link login (participant_id set). phone: the address they logged in with.
+    `ALTER TABLE owner_sessions ADD COLUMN user_id INTEGER DEFAULT NULL`,
   ];
   for (const sql of migrations) {
     try { await db.execute(sql); } catch {}
@@ -181,6 +199,8 @@ export async function initDb() {
 
   // A failure here must not take the app down: the numbers are tried again at the next start.
   try { await unifyPhones(); } catch (err) { console.error('phone conversion error:', err.message); }
+
+  try { await linkUsers(); } catch (err) { console.error('user conversion error:', err.message); }
 
   // Housekeeping: login codes are useless after 10 minutes, owner sessions after 28 days.
   try {
@@ -233,6 +253,35 @@ export async function unifyPhones() {
     await db.execute({ sql: 'UPDATE participants SET phone = ? WHERE id = ? AND phone = ?', args: [unified, p.id, p.phone] });
   }
   if (skipped) console.warn(`${skipped} participant(s) share a phone with someone in their round; left unchanged.`);
+}
+
+// The user with this address (email or phone, normalised), or null.
+export async function findUser(address) {
+  const col = isEmail(address) ? 'email' : 'phone';
+  const { rows } = await db.execute({ sql: `SELECT * FROM users WHERE ${col} = ?`, args: [address] });
+  return rows[0] ?? null;
+}
+
+// The user with this address, made if there is none yet.
+export async function userFor(address, lang = null) {
+  const col = isEmail(address) ? 'email' : 'phone';
+  await db.execute({ sql: `INSERT OR IGNORE INTO users (${col}, lang) VALUES (?, ?)`, args: [address, lang] });
+  return findUser(address);
+}
+
+// Makes users for organisers and logins from before users existed, and links their rounds and logins to them.
+// Safe to run again: it only looks at rounds and logins without a user.
+export async function linkUsers() {
+  const { rows } = await db.execute(`
+    SELECT owner_phone AS address FROM draws WHERE owner_user_id IS NULL AND owner_phone IS NOT NULL
+    UNION SELECT phone FROM owner_sessions WHERE user_id IS NULL AND participant_id IS NULL`);
+  for (const { address } of rows) {
+    const user = await userFor(address);
+    await db.batch([
+      { sql: 'UPDATE draws SET owner_user_id = ? WHERE owner_phone = ? AND owner_user_id IS NULL', args: [user.id, address] },
+      { sql: 'UPDATE owner_sessions SET user_id = ? WHERE phone = ? AND user_id IS NULL AND participant_id IS NULL', args: [user.id, address] },
+    ], 'write');
+  }
 }
 
 export function tokenExpiry() {
