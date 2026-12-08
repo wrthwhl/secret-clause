@@ -60,34 +60,25 @@ without choosing to. Each user has a setting (wording to be agreed in step 4):
 
 - "Delete my account", logged in, always available. The account and its logins go at once. Rounds the person takes
   part in keep their name and address as round data, until the round is deleted.
-- Rounds they organise stay without an organiser; the organiser's address is cleared from them. One screen asks once
-  for all of them:
-  - tell the participants by message (email, or SMS where allowed), or only by a note on the round page;
-  - an optional personal message: at most ~300 characters, no links, checked by a content safety tool, sent once,
-    only to that round's people, counted towards the limits.
-- Rounds not drawn yet: joining and drawing stop.
-- Each round has an **end date** (see below), so an orphaned round simply ends with it.
-- TODO: hand a round over to a participant, who becomes its organiser (decided: yes, later).
+- Each round they organise is either **handed over** to a participant, who becomes its organiser, or **deleted**
+  with everything in it. A new organiser can then start a new round and avoid repeats with the exclusion rules.
+- Participants of a deleted round are told by message (email, or SMS where allowed). The organiser can add a
+  personal message: at most ~300 characters, no links, checked by a content safety tool (OpenAI moderation),
+  sent once, counted towards the limits.
+- Open: a small note at the old round link ("this round was ended by the organiser"), without any personal data,
+  for those who missed the message?
 
-## Round end date (proposal, 8 December 2026)
+## How long things are kept (proposal, 8 December 2026)
 
-- The organiser sets an end date for the round (e.g. the day presents are given), at most 13 months ahead.
-  The organiser can change it later, within the same limit.
-- A round is deleted one month after its end date, with everything in it. Replaces "13 months after the draw".
-- Replaces the parked idea "organiser chooses when their round is deleted".
-- Needs: the field on the create and admin pages, a date for existing rounds, and the privacy page updated.
-
-## Series (proposal, 8 December 2026)
-
-- When making a round, the organiser chooses: one-off, or part of a series (e.g. the family's Christmas each year).
-- The round itself is still deleted a month after its end date. What a series keeps is only who gave to whom,
-  as keyed hashes of the addresses (HMAC with a secret in Netlify, `SERIES_SECRET`). A plain hash isn't enough:
-  phone numbers are few enough to try them all.
-- The next round of the series avoids last year's pairs where possible. If the group is too small for that,
-  it draws anyway (decide: tell the organiser?).
-- A series with no new round for 13 months after its last end date is deleted.
+- No end date per round. Rounds stay as today: deleted 13 months after the draw, or sooner if the organiser
+  deletes them. That works for any occasion, not only Christmas.
+- **Avoiding repeats, without series:** at the draw, every pair "giver → receiver" is also stored as a keyed hash
+  of the two addresses (HMAC with a secret in Netlify, `PAIR_SECRET`; a plain hash isn't enough, as phone numbers
+  are few enough to try them all). Every later draw avoids pairs from the last 13 months where possible, whatever
+  the round. If the group is too small for that, it draws anyway.
+- The hashes are kept 13 months after the draw, even if a participant deletes their account (to say on the
+  privacy page). They go with the round if the organiser deletes it.
 - Someone who changed their address between years isn't recognised; with accounts, both addresses could be hashed.
-- The privacy page must mention the hashed pairs.
 
 ## Going live
 
