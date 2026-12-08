@@ -89,10 +89,10 @@ without choosing to. Each user has a setting (wording to be agreed in step 4):
   the other side agreed to stay. Any left over can't be linked to anyone.
 - A fingerprint is personal data only while both people's addresses are known to us (decided view, 8 December 2026).
 - Only the same direction is avoided: Anna → Bert again, not Bert → Anna (decided 8 December 2026).
-- **How far back** is set per round by the organiser: default 1 year, at most `min(N − 3, max(3, N / 2))` years
-  for N people (agreed 3 December 2026), so everyone keeps at least 2 options before other rules.
-  3 people: off; 4: 1; 5: 2; 6–7: 3; 10: 5.
-- Open: how long fingerprints are kept, since the cap grows with N.
+- **How far back** is set per round by the organiser: default 1 year, at most `min(N − 3, max(3, ⌊N / 2⌋), 5)`
+  years for N people (agreed 3 and 8 December 2026), so everyone keeps at least 2 options before other rules.
+  3 people: off; 4: 1; 5: 2; 6–7: 3; 8–9: 4; 10 or more: 5.
+- Fingerprints are kept 5 years after their draw, then deleted.
 
 ## Going live
 
