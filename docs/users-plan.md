@@ -81,10 +81,12 @@ without choosing to. Each user has a setting (wording to be agreed in step 4):
 - A draw checks every combination of both people's addresses as they are then. A new address is covered as long as
   one address is shared with the earlier draw; someone who swapped every address isn't recognised.
 - Later draws avoid those pairs where possible. If the group is too small, it draws anyway.
-- **Only with consent of both** (proposal): each participant agrees, opt-in, when joining or in their account
-  ("remember whom I gave to, so I don't get the same person again"; wording to be agreed). A pair is stored and
-  checked only if both agreed. Withdrawing stops it at once: their address is tested against all known addresses
-  and matching fingerprints are deleted; any left over can't be linked to anyone.
+- **With consent of at least one of the two** (decided 8 December 2026): each participant agrees, opt-in, when
+  joining or in their account ("remember whom I gave to, so I don't get the same person again"; wording to be
+  agreed). A pair is stored if the giver or the receiver agreed, with a note of which side agreed. For the other
+  side the basis is legitimate interest: the privacy page says so, and they may object.
+- Withdrawing: their address is tested against all known addresses; pairs only they agreed to are deleted, pairs
+  the other side agreed to stay. Any left over can't be linked to anyone.
 - A fingerprint is personal data only while both people's addresses are known to us (decided view, 8 December 2026).
 - **How far back** is set per round by the organiser. Fingerprints are kept as long as the longest setting allowed
   (open: the maximum, e.g. 5 years).
