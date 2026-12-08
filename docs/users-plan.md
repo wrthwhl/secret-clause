@@ -25,6 +25,9 @@ owner_sessions: user_id instead of phone (link logins from a message stay as the
     logins and rounds move over to my user.
   - A user holds one email and one phone. If the merge would leave two emails or two phones, it's refused with a
     clear message (very rare: someone with two accounts that each have both).
+- **Removing an address**, logged in: e.g. the phone number, while the email stays. Logins made with it end.
+  The only address can't be removed: that's deleting the account. Rounds it takes part in keep it until they
+  are deleted.
 - **Messages** still go to the address the round has for the person. Choosing "send me email instead" is a later feature.
 
 ## App admins
@@ -74,6 +77,7 @@ without choosing to. Each user has a setting (wording to be agreed in step 4):
   - TODO: manage admins in the admin view later.
 - Rounds belong to the organiser's user (decided 8 December 2026).
 - Cleanup is a per-user setting, on by default at 28 days (decided 8 December 2026).
+  - Not per address: too much. Instead, people can remove a single address (decided 8 December 2026).
 
 ## Status
 - Step 1 done: users table, logins and rounds point to users, conversion at start. `my-draws` also returns
@@ -81,3 +85,5 @@ without choosing to. Each user has a setting (wording to be agreed in step 4):
 - Step 2 done: `POST /api/account/address/code` and `/verify` ({email|phone, code}). Refusals by code:
   `has_email`, `has_phone`, `merge_conflict`, `sms_off`. A merge keeps the account if either one was kept,
   otherwise the longer time. Changing an address you already have is not possible yet.
+- Removing an address: `POST /api/account/address/remove` ({email|phone}). Refusals: `last_address`, `not_yours`.
+  An organiser's phone on their account now also counts for SMS logins in their own SMS rounds.

@@ -225,3 +225,46 @@ describe('adding an address', () => {
     expect((await users()).map(u => [u.email, u.phone])).toEqual([['bert@example.ch', '+41797654321'], [null, '+41791111111']]);
   });
 });
+
+describe('removing an address', () => {
+  const remove = (cookie, body) => post('/api/account/address/remove', body, cookie);
+  async function annaWithPhone() {
+    const byEmail = await login('anna@example.ch');
+    await newRound(byEmail, 'Vom Mail');
+    await db.execute("UPDATE users SET phone = '+41791234567'");
+    const { rows: [draw] } = await db.execute('SELECT id FROM draws');
+    await db.execute({ sql: 'UPDATE draws SET sms_allowed = 1 WHERE id = ?', args: [draw.id] });
+    await post('/api/owner/otp/request', { phone: '+41791234567' });
+    const byPhone = cookieOf(await post('/api/owner/otp/verify', { phone: '+41791234567', code: await latestCode('+41791234567') }));
+    return { byEmail, byPhone };
+  }
+
+  it('removes the phone and ends the logins made with it; the rounds stay with the account', async () => {
+    const { byEmail, byPhone } = await annaWithPhone();
+    const r = await remove(byEmail, { phone: '079 123 45 67' });
+    expect(r.body).toEqual({ success: true, loggedOut: false });
+    expect((await users()).map(u => [u.email, u.phone])).toEqual([['anna@example.ch', null]]);
+    expect((await get('/api/my-draws', byPhone)).status).toBe(401);
+    const mine = (await get('/api/my-draws', byEmail)).body;
+    expect([mine.userPhone, mine.draws.map(d => d.name)]).toEqual([null, ['Vom Mail']]);
+  });
+
+  it('logs out the login made with the removed address itself', async () => {
+    const { byEmail, byPhone } = await annaWithPhone();
+    const r = await remove(byPhone, { phone: '+41791234567' });
+    expect(r.body.loggedOut).toBe(true);
+    expect(r.headers['set-cookie'].join()).toMatch(/sc_owner=;/);
+    expect((await get('/api/my-draws', byEmail)).status).toBe(200);
+  });
+
+  it('refuses the only address, and addresses of someone else', async () => {
+    const cookie = await login('anna@example.ch');
+    await db.execute("INSERT INTO users (email, phone) VALUES ('bert@example.ch', '+41797654321')");
+    const last = await remove(cookie, { email: 'anna@example.ch' });
+    expect([last.status, last.body.code]).toEqual([409, 'last_address']);
+    const other = await remove(cookie, { phone: '+41797654321' });
+    expect([other.status, other.body.code]).toEqual([404, 'not_yours']);
+    expect((await remove(null, { email: 'anna@example.ch' })).status).toBe(401);
+    expect(await users()).toHaveLength(2);
+  });
+});

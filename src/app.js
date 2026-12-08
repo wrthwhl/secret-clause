@@ -4,7 +4,7 @@ import cookieParser from 'cookie-parser';
 import { createHash, randomInt, timingSafeEqual } from 'crypto';
 import { join } from 'path';
 import { readFile } from 'fs/promises';
-import { db, tokenExpiry, linkHash, findUser, userFor, addAddress } from './db.js';
+import { db, tokenExpiry, linkHash, findUser, userFor, addAddress, removeAddress } from './db.js';
 import { nanoid } from 'nanoid';
 import { drawAssignments, isValidDraw } from './draw.js';
 import { sendSms, deliveryStatus, RELEASE_CHECK_MESSAGE, assignmentMessage, otpMessage, inviteMessage, addedMessage } from './sms.js';
@@ -165,12 +165,13 @@ async function isParticipantAnywhere(phone) {
   return rows.length > 0;
 }
 
-// Whether a phone organises or takes part in a round that may send SMS.
+// Whether a phone organises (as the round's address or its organiser's phone) or takes part in a round that may send SMS.
 async function inSmsRound(phone) {
   const { rows } = await db.execute({
-    sql: `SELECT 1 FROM draws d WHERE d.sms_allowed = 1 AND (d.owner_phone = ? OR EXISTS (
-            SELECT 1 FROM participants p WHERE p.draw_id = d.id AND p.phone = ? AND p.status <> 'declined')) LIMIT 1`,
-    args: [phone, phone],
+    sql: `SELECT 1 FROM draws d WHERE d.sms_allowed = 1 AND (d.owner_phone = ?
+            OR d.owner_user_id IN (SELECT id FROM users WHERE phone = ?)
+            OR EXISTS (SELECT 1 FROM participants p WHERE p.draw_id = d.id AND p.phone = ? AND p.status <> 'declined')) LIMIT 1`,
+    args: [phone, phone, phone],
   });
   return rows.length > 0;
 }
@@ -1160,6 +1161,25 @@ app.post('/api/account/address/verify', async (req, res) => {
   if (ADDRESS_REFUSALS[result]) return res.status(409).json({ error: ADDRESS_REFUSALS[result], code: result });
   const { rows: [user] } = await db.execute({ sql: 'SELECT email, phone FROM users WHERE id = ?', args: [login.userId] });
   res.json({ success: true, merged: result === 'merged', email: user.email, phone: user.phone });
+});
+
+// Removes one of the user's addresses (e.g. their phone number). Logins made with it end, this one too if it was.
+app.post('/api/account/address/remove', async (req, res) => {
+  const login = await getLogin(req);
+  if (!login) return res.status(401).json({ error: 'Not logged in.' });
+  const normalised = addressOf(req.body);
+  if (!normalised) return res.status(400).json({ error: 'Address required.' });
+  const result = await removeAddress(login.userId, normalised);
+  if (result === 'not_yours') return res.status(404).json({ error: 'This address is not on your account.', code: result });
+  if (result === 'last_address') {
+    return res.status(409).json({ error: 'This is your only address. Delete your account instead.', code: result });
+  }
+  const loggedOut = login.address === normalised;
+  if (loggedOut) {
+    res.clearCookie(OWNER_COOKIE_NAME);
+    res.clearCookie(HINT_COOKIE_NAME);
+  }
+  res.json({ success: true, loggedOut });
 });
 
 // ── Round pages (/r/:slug, /admin/:slug) ───────────────────────────────────

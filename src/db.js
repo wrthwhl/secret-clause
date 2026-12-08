@@ -307,6 +307,22 @@ export async function addAddress(userId, address) {
   return 'merged';
 }
 
+// Removes one address from a user, and ends the logins made with it. The last address can't go: that is deleting
+// the account. Rounds the address takes part in keep it (it's round data, deleted with the round).
+// Returns 'removed', 'not_yours' or 'last_address'.
+export async function removeAddress(userId, address) {
+  const col = isEmail(address) ? 'email' : 'phone';
+  const otherCol = col === 'email' ? 'phone' : 'email';
+  const { rows: [me] } = await db.execute({ sql: 'SELECT * FROM users WHERE id = ?', args: [userId] });
+  if (!me || me[col] !== address) return 'not_yours';
+  if (!me[otherCol]) return 'last_address';
+  await db.batch([
+    { sql: `UPDATE users SET ${col} = NULL WHERE id = ? AND ${otherCol} IS NOT NULL`, args: [userId] },
+    { sql: 'DELETE FROM owner_sessions WHERE user_id = ? AND phone = ?', args: [userId, address] },
+  ], 'write');
+  return 'removed';
+}
+
 // Makes users for organisers and logins from before users existed, and links their rounds and logins to them.
 // Safe to run again: it only looks at rounds and logins without a user.
 export async function linkUsers() {
