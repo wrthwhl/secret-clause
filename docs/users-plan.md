@@ -78,3 +78,6 @@ without choosing to. Each user has a setting (wording to be agreed in step 4):
 ## Status
 - Step 1 done: users table, logins and rounds point to users, conversion at start. `my-draws` also returns
   `email` and `userPhone`. Admin checks still use `ADMIN_PHONES`, on any address of the user (until step 3).
+- Step 2 done: `POST /api/account/address/code` and `/verify` ({email|phone, code}). Refusals by code:
+  `has_email`, `has_phone`, `merge_conflict`, `sms_off`. A merge keeps the account if either one was kept,
+  otherwise the longer time. Changing an address you already have is not possible yet.

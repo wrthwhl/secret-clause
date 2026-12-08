@@ -4,7 +4,7 @@ import cookieParser from 'cookie-parser';
 import { createHash, randomInt, timingSafeEqual } from 'crypto';
 import { join } from 'path';
 import { readFile } from 'fs/promises';
-import { db, tokenExpiry, linkHash, findUser, userFor } from './db.js';
+import { db, tokenExpiry, linkHash, findUser, userFor, addAddress } from './db.js';
 import { nanoid } from 'nanoid';
 import { drawAssignments, isValidDraw } from './draw.js';
 import { sendSms, deliveryStatus, RELEASE_CHECK_MESSAGE, assignmentMessage, otpMessage, inviteMessage, addedMessage } from './sms.js';
@@ -1120,6 +1120,46 @@ app.post('/api/owner/otp/verify', async (req, res) => {
   if (!(await useCode(normalised, code))) return res.status(401).json({ error: 'Invalid or expired code.' });
   await startSession(res, normalised, null, cleanLang(req.body.lang));
   res.json({ success: true });
+});
+
+// ── Account: adding an address ──────────────────────────────────────────────
+// A logged-in user proves a second address with a code, then it is added to their account (see addAddress).
+
+const ADDRESS_REFUSALS = {
+  has_email: 'You already have an email address.',
+  has_phone: 'You already have a phone number.',
+  merge_conflict: 'This address belongs to an account with a different email address and phone number.',
+};
+
+app.post('/api/account/address/code', async (req, res) => {
+  const login = await getLogin(req);
+  if (!login) return res.status(401).json({ error: 'Not logged in.' });
+  const normalised = addressOf(req.body);
+  if (!normalised) return res.status(400).json({ error: 'Address required.' });
+  if (!isValidAddress(normalised)) return invalidAddress(res, normalised);
+  if (hasAddress(login, normalised)) return res.json({ success: true, already: true });
+  const kind = isEmail(normalised) ? 'email' : 'phone';
+  if (login.addresses.some(a => isEmail(a) === (kind === 'email'))) {
+    return res.status(409).json({ error: ADDRESS_REFUSALS[`has_${kind}`], code: `has_${kind}` });
+  }
+  // A code by SMS only where SMS is allowed: app admins, and numbers in a round that may send SMS.
+  if (kind === 'phone' && !(smsEnabled() && (loginIsAdmin(login) || isAppAdmin(normalised) || (await inSmsRound(normalised))))) {
+    return smsOff(res);
+  }
+  if (await sendCode(req, res, normalised, { lang: cleanLang(req.body.lang) })) res.json({ success: true });
+});
+
+app.post('/api/account/address/verify', async (req, res) => {
+  const login = await getLogin(req);
+  if (!login) return res.status(401).json({ error: 'Not logged in.' });
+  const { code } = req.body;
+  const normalised = addressOf(req.body);
+  if (!normalised || typeof code !== 'string' || !code.trim()) return res.status(400).json({ error: 'Address and code required.' });
+  if (!(await useCode(normalised, code))) return res.status(401).json({ error: 'Invalid or expired code.' });
+  const result = await addAddress(login.userId, normalised);
+  if (ADDRESS_REFUSALS[result]) return res.status(409).json({ error: ADDRESS_REFUSALS[result], code: result });
+  const { rows: [user] } = await db.execute({ sql: 'SELECT email, phone FROM users WHERE id = ?', args: [login.userId] });
+  res.json({ success: true, merged: result === 'merged', email: user.email, phone: user.phone });
 });
 
 // ── Round pages (/r/:slug, /admin/:slug) ───────────────────────────────────

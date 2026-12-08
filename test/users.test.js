@@ -127,3 +127,101 @@ describe('rounds and logins from before users', () => {
     expect((await get('/api/my-draws', 'sc_owner=other-login')).body.draws[0].participant.status).toBe('confirmed');
   });
 });
+
+describe('adding an address', () => {
+  const addCode = (cookie, body) => post('/api/account/address/code', body, cookie);
+  async function add(cookie, body) {
+    expect((await addCode(cookie, body)).status).toBe(200);
+    const address = body.email?.toLowerCase() ?? body.phone;
+    return post('/api/account/address/verify', { ...body, code: await latestCode(address) }, cookie);
+  }
+  // A phone gets a code by SMS only if it is in a round that may send SMS.
+  async function phoneInSmsRound(phone) {
+    await db.execute({
+      sql: `INSERT INTO draws (name, slug, admin_token, owner_name, owner_phone, sms_allowed) VALUES ('SMS', ?, ?, 'X', '+41790000009', 1)`,
+      args: [`sms-${phone.slice(-4)}`, `sms-admin-${phone.slice(-4)}`],
+    });
+    await db.execute({
+      sql: `INSERT INTO participants (draw_id, name, phone, token, status, token_expires_at)
+            VALUES ((SELECT MAX(id) FROM draws), 'P', ?, ?, 'confirmed', '2099-01-01')`,
+      args: [phone, `tok-${phone}`],
+    });
+  }
+
+  it('needs a login', async () => {
+    expect((await addCode(null, { email: 'anna@example.ch' })).status).toBe(401);
+    expect((await post('/api/account/address/verify', { email: 'anna@example.ch', code: '123456' })).status).toBe(401);
+  });
+
+  it('adds an address no one has, after a code to it', async () => {
+    const cookie = await login('anna@example.ch');
+    await phoneInSmsRound('+41791234567');
+    expect((await addCode(cookie, { phone: '079 123 45 67' })).status).toBe(200);
+    expect((await post('/api/account/address/verify', { phone: '+41791234567', code: '000000' }, cookie)).status).toBe(401);
+    const r = await post('/api/account/address/verify', { phone: '+41791234567', code: await latestCode('+41791234567') }, cookie);
+    expect(r.body).toEqual({ success: true, merged: false, email: 'anna@example.ch', phone: '+41791234567' });
+    expect(await users()).toHaveLength(1);
+    expect((await get('/api/my-draws', cookie)).body.draws.map(d => d.name)).toEqual(['SMS']);
+  });
+
+  it('refuses a second address of the same kind, and a phone where SMS is not allowed', async () => {
+    const cookie = await login('anna@example.ch');
+    expect((await addCode(cookie, { email: 'anna@example.ch' })).body.already).toBe(true);
+    const twice = await addCode(cookie, { email: 'anna2@example.ch' });
+    expect([twice.status, twice.body.code]).toEqual([409, 'has_email']);
+    const off = await addCode(cookie, { phone: '+41791234567' });
+    expect([off.status, off.body.code]).toEqual([409, 'sms_off']);
+    expect(await latestCode('+41791234567')).toBeUndefined();
+  });
+
+  it('merges the user who had the address: rounds and logins move over', async () => {
+    await phoneInSmsRound('+41791234567');
+    expect((await post('/api/owner/otp/request', { phone: '+41791234567' })).status).toBe(200);
+    const byPhone = cookieOf(await post('/api/owner/otp/verify', { phone: '+41791234567', code: await latestCode('+41791234567') }));
+    await newRound(byPhone, 'Vom Handy');
+    await db.execute("UPDATE users SET delete_after_days = NULL WHERE phone = '+41791234567'"); // keep this account
+
+    const byEmail = await login('anna@example.ch', { lang: 'en' });
+    await newRound(byEmail, 'Vom Mail');
+    const r = await add(byEmail, { phone: '+41791234567' });
+    expect(r.body).toMatchObject({ success: true, merged: true, email: 'anna@example.ch', phone: '+41791234567' });
+
+    const all = await users();
+    expect(all).toHaveLength(1);
+    expect(all[0]).toMatchObject({ lang: 'en', delete_after_days: null });
+    for (const cookie of [byEmail, byPhone]) {
+      expect((await get('/api/my-draws', cookie)).body.draws.map(d => d.name).sort()).toEqual(['SMS', 'Vom Handy', 'Vom Mail']);
+    }
+  });
+
+  it('merges the other way round too: adding an email that has its own account', async () => {
+    const byEmail = await login('anna@example.ch');
+    await newRound(byEmail, 'Vom Mail');
+    await phoneInSmsRound('+41791234567');
+    expect((await post('/api/owner/otp/request', { phone: '+41791234567' })).status).toBe(200);
+    const byPhone = cookieOf(await post('/api/owner/otp/verify', { phone: '+41791234567', code: await latestCode('+41791234567') }));
+    expect((await add(byPhone, { email: 'Anna@Example.ch' })).body.merged).toBe(true);
+    expect(await users()).toHaveLength(1);
+    expect((await get('/api/my-draws', byEmail)).body.draws.map(d => d.name).sort()).toEqual(['SMS', 'Vom Mail']);
+  });
+
+  it('refuses a merge that would leave two phones, and changes nothing', async () => {
+    await db.batch([
+      "INSERT INTO users (email, phone) VALUES ('bert@example.ch', '+41797654321')",
+    ], 'write');
+    const cookie = await login('anna@example.ch');
+    await db.execute("UPDATE users SET phone = '+41791111111' WHERE email = 'anna@example.ch'");
+    expect((await addCode(cookie, { email: 'bert@example.ch' })).body.code).toBe('has_email');
+
+    // The same with the email free: Anna has a phone, Bert's account has another one.
+    await db.execute("UPDATE users SET email = NULL WHERE email = 'anna@example.ch'");
+    const anna = cookieOf(await (async () => {
+      await phoneInSmsRound('+41791111111');
+      await post('/api/owner/otp/request', { phone: '+41791111111' });
+      return post('/api/owner/otp/verify', { phone: '+41791111111', code: await latestCode('+41791111111') });
+    })());
+    const r = await add(anna, { email: 'bert@example.ch' });
+    expect([r.status, r.body.code]).toEqual([409, 'merge_conflict']);
+    expect((await users()).map(u => [u.email, u.phone])).toEqual([['bert@example.ch', '+41797654321'], [null, '+41791111111']]);
+  });
+});

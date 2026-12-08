@@ -269,6 +269,44 @@ export async function userFor(address, lang = null) {
   return findUser(address);
 }
 
+// Adds a verified address to a user. If another user has it, both are the same person: that user is merged into
+// this one (rounds, logins and the other address move over). Returns 'added', 'merged', 'already', or a refusal:
+// 'has_email' / 'has_phone' (this user has one of that kind already) or 'merge_conflict' (the merge would leave
+// two emails or two phones).
+export async function addAddress(userId, address) {
+  const col = isEmail(address) ? 'email' : 'phone';
+  const otherCol = col === 'email' ? 'phone' : 'email';
+  const { rows: [me] } = await db.execute({ sql: 'SELECT * FROM users WHERE id = ?', args: [userId] });
+  if (!me) throw new Error('No such user.');
+  if (me[col] === address) return 'already';
+  if (me[col]) return `has_${col}`;
+
+  const other = await findUser(address);
+  if (!other) {
+    try {
+      const { rowsAffected } = await db.execute({ sql: `UPDATE users SET ${col} = ? WHERE id = ? AND ${col} IS NULL`, args: [address, userId] });
+      if (rowsAffected) return 'added';
+    } catch (err) {
+      if (!String(err.message).includes('UNIQUE')) throw err;
+    }
+    return addAddress(userId, address); // someone else just took it, or this user changed meanwhile: look again
+  }
+  if (other[otherCol] && me[otherCol] && other[otherCol] !== me[otherCol]) return 'merge_conflict';
+
+  // Keeping the account wins over deleting it; otherwise the longer time.
+  const keep = me.delete_after_days == null || other.delete_after_days == null
+    ? null : Math.max(Number(me.delete_after_days), Number(other.delete_after_days));
+  await db.batch([
+    { sql: 'UPDATE draws SET owner_user_id = ? WHERE owner_user_id = ?', args: [userId, other.id] },
+    { sql: 'UPDATE owner_sessions SET user_id = ? WHERE user_id = ?', args: [userId, other.id] },
+    { sql: 'DELETE FROM users WHERE id = ?', args: [other.id] },
+    { sql: `UPDATE users SET ${col} = ?, ${otherCol} = COALESCE(${otherCol}, ?), lang = COALESCE(lang, ?),
+              delete_after_days = ?, last_login_at = MAX(COALESCE(last_login_at, ''), COALESCE(?, '')) WHERE id = ?`,
+      args: [address, other[otherCol], other.lang, keep, other.last_login_at, userId] },
+  ], 'write');
+  return 'merged';
+}
+
 // Makes users for organisers and logins from before users existed, and links their rounds and logins to them.
 // Safe to run again: it only looks at rounds and logins without a user.
 export async function linkUsers() {
