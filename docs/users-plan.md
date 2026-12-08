@@ -50,11 +50,16 @@ without choosing to. Each user has a setting (wording to be agreed in step 4):
 - "In no round" means: no round left (not as organiser, not as participant). Rounds themselves are still
   deleted 13 months after their draw.
 - Admins are never deleted by the cleanup.
+- TODO: email the user before their account is deleted (e.g. 7 days before), with a link to log in and keep it.
+  Wording to be agreed first.
 
 ## Going live
 
 - At the first start, every organiser address and every address with a login becomes a user. Rounds are linked
   to their organiser's user and logins to their user. Nobody is logged out.
+- The conversion (`linkUsers()` in `src/db.js`) runs at every start, but finds nothing once it has run: new rounds
+  and logins always get a user. TODO: remove it, once the push has run live and the live round shows up in "My rounds".
+  Check `unifyPhones()` and `keepOldJoinLinks()` at the same time, they are one-off conversions too.
 - Netlify: set `ADMINS` to your email, then log in by email and add your phone (or log in by phone and add your email).
 
 ## Order of work (each its own commit)
