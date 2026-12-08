@@ -21,6 +21,29 @@ export function emailDailyLimit(env = process.env) {
   return Number.isInteger(n) && n >= 0 ? n : DEFAULT_EMAIL_DAILY_LIMIT;
 }
 
+// Resend's free plan also stops at 3,000 a month. Counted per calendar month (UTC). EMAIL_MONTHLY_LIMIT=0 stops all email.
+const DEFAULT_EMAIL_MONTHLY_LIMIT = 3000;
+export function emailMonthlyLimit(env = process.env) {
+  const n = Number.parseInt(env.EMAIL_MONTHLY_LIMIT, 10);
+  return Number.isInteger(n) && n >= 0 ? n : DEFAULT_EMAIL_MONTHLY_LIMIT;
+}
+
+const percent = (value, fallback) => {
+  const n = Number.parseInt(value, 10);
+  return Number.isInteger(n) && n >= 0 && n <= 100 ? n : fallback;
+};
+// The last part of each email limit is kept for draw results, so a draw doesn't run out halfway:
+// everything else stops at 80% by default.
+export const emailReservePercent = (env = process.env) => percent(env.EMAIL_DRAW_RESERVE_PERCENT, 20);
+// A warning goes out when this much of a limit is used, by default before anything stops (see app.js).
+export const emailWarnPercent = (env = process.env) => percent(env.EMAIL_WARN_PERCENT, 60);
+
+// Draw results, their resends and the warning itself may use the reserve.
+const RESERVE_EVENTS = ['assignment', 'assignment_resent', 'email_warning'];
+// How many of a limit an event may use.
+export const emailShare = (max, event, env = process.env) =>
+  (RESERVE_EVENTS.includes(event) ? max : Math.floor(max * (100 - emailReservePercent(env)) / 100));
+
 // SQL: whether a slot is for an email address. Phone keys hold digits only, so they never have an @.
 const EMAIL_SLOT = "phone LIKE '%@%'";
 
@@ -88,21 +111,23 @@ export function clientIp(req) {
 // Takes a slot for one SMS, or throws SmsLimitError. Checking and taking is one statement, so requests arriving
 // at the same moment can't slip past a limit together. A failed SMS keeps its slot. Returns the slot's id.
 export async function takeSmsSlot(event, { phone, drawId = null, ip = null, linkId = null }) {
-  await db.execute("DELETE FROM sms_slots WHERE created_at < datetime('now', '-1 day')");
+  await forgetOldSlots();
 
   const key = phoneKey(phone);
   const where = [];
   const args = [event, key, drawId, ip, linkId];
   const limit = (max, age, condition, ...values) => {
-    where.push(`(SELECT COUNT(*) FROM sms_slots WHERE created_at > datetime('now', '${age}') AND ${condition}) < ?`);
+    where.push(`(SELECT COUNT(*) FROM sms_slots WHERE created_at >= datetime('now', '${age}') AND ${condition}) < ?`);
     args.push(...values, max);
   };
   const oneOf = (events) => `event IN (${events.map(e => `'${e}'`).join(', ')})`;
 
   const email = isEmail(key);
   const channel = email ? EMAIL_SLOT : `NOT ${EMAIL_SLOT}`;
-  const appLimit = email ? emailDailyLimit() : dailyLimit();
+  const appLimit = email ? emailShare(emailDailyLimit(), event) : dailyLimit();
+  const monthLimit = emailShare(emailMonthlyLimit(), event);
   limit(appLimit, '-1 day', `event <> '${REFUSED}' AND ${channel}`);
+  if (email) limit(monthLimit, 'start of month', `event <> '${REFUSED}' AND ${EMAIL_SLOT}`);
   if (event === 'otp') {
     limit(3, '-10 minutes', "event = 'otp' AND phone = ?", key);
     limit(10, '-1 day', "event = 'otp' AND phone = ?", key);
@@ -121,15 +146,45 @@ export async function takeSmsSlot(event, { phone, drawId = null, ip = null, link
   });
   if (!rowsAffected) {
     const { rows: [n] } = await db.execute({
-      sql: `SELECT COALESCE(SUM(event <> '${REFUSED}' AND ${channel}), 0) AS total, COALESCE(SUM(event = 'otp' AND phone = ?), 0) AS codes
-            FROM sms_slots WHERE created_at > datetime('now', '-1 day')`,
+      sql: `SELECT COALESCE(SUM(created_at > datetime('now', '-1 day') AND event <> '${REFUSED}' AND ${channel}), 0) AS total,
+                   COALESCE(SUM(created_at > datetime('now', '-1 day') AND event = 'otp' AND phone = ?), 0) AS codes,
+                   COALESCE(SUM(created_at >= datetime('now', 'start of month') AND event <> '${REFUSED}' AND ${EMAIL_SLOT}), 0) AS month
+            FROM sms_slots`,
       args: [key],
     });
     const codes = event === 'otp' && Number(n.codes) >= 10;
-    const daily = codes || Number(n.total) >= appLimit;
+    const daily = codes || Number(n.total) >= appLimit || (email && Number(n.month) >= monthLimit);
     // Only the number's and the address's own limits say something about the link, not the app's.
     if (linkId && (codes || !daily)) await noteRefused(key, linkId);
     throw new SmsLimitError({ daily, codes });
   }
   return Number(lastInsertRowid);
+}
+
+// SMS slots are kept a day. Email slots are kept to the end of the month for the monthly limit, but after a day
+// only as a number: their address and IP are dropped.
+async function forgetOldSlots() {
+  await db.batch([
+    `DELETE FROM sms_slots WHERE created_at < datetime('now', '-1 day') AND NOT ${EMAIL_SLOT}`,
+    `DELETE FROM sms_slots WHERE created_at < datetime('now', 'start of month', '-1 day') AND ${EMAIL_SLOT}`,
+    `UPDATE sms_slots SET phone = '@', ip = NULL, link_id = NULL WHERE created_at < datetime('now', '-1 day') AND ${EMAIL_SLOT} AND phone <> '@'`,
+  ], 'write');
+}
+
+// What the limits have used: emails in the last 24 hours and this month, SMS in the last 24 hours.
+export async function usage() {
+  await forgetOldSlots();
+  const { rows: [n] } = await db.execute(`
+    SELECT COALESCE(SUM(created_at > datetime('now', '-1 day') AND ${EMAIL_SLOT}), 0) AS email_day,
+           COALESCE(SUM(created_at >= datetime('now', 'start of month') AND ${EMAIL_SLOT}), 0) AS email_month,
+           COALESCE(SUM(created_at > datetime('now', '-1 day') AND NOT ${EMAIL_SLOT}), 0) AS sms_day
+    FROM sms_slots WHERE event <> '${REFUSED}'`);
+  return {
+    email: {
+      day: Number(n.email_day), dailyLimit: emailDailyLimit(),
+      month: Number(n.email_month), monthlyLimit: emailMonthlyLimit(),
+      reservePercent: emailReservePercent(), warnPercent: emailWarnPercent(),
+    },
+    sms: { day: Number(n.sms_day), dailyLimit: dailyLimit() },
+  };
 }

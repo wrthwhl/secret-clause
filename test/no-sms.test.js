@@ -7,17 +7,29 @@ vi.mock('../src/email.js', async (importOriginal) => ({ ...(await importOriginal
 const { sendSms } = await import('../src/sms.js');
 const { sendEmail } = await import('../src/email.js');
 const { default: app } = await import('../src/app.js');
+const { takeSmsSlot } = await import('../src/sms-limits.js');
 
 const ADMIN = '+41700000000';
 
 beforeAll(initDb);
 beforeEach(async () => {
-  for (const t of ['sms_slots', 'sms_blocks', 'join_links', 'join_issues', 'sms_log', 'owner_otps', 'owner_sessions', 'assignments', 'participants', 'draws']) {
+  for (const t of ['email_alerts', 'sms_slots', 'sms_blocks', 'join_links', 'join_issues', 'sms_log', 'owner_otps', 'owner_sessions', 'assignments', 'participants', 'draws']) {
     await db.execute(`DELETE FROM ${t}`);
   }
   vi.clearAllMocks();
 });
-afterEach(() => { process.env.SMS_ENABLED = '1'; delete process.env.EMAIL_DAILY_LIMIT; });
+afterEach(() => {
+  process.env.SMS_ENABLED = '1';
+  for (const k of ['EMAIL_DAILY_LIMIT', 'EMAIL_MONTHLY_LIMIT', 'EMAIL_DRAW_RESERVE_PERCENT', 'EMAIL_WARN_PERCENT', 'ALERT_EMAIL']) delete process.env[k];
+});
+// Emails already sent: n slots for other addresses, at the given time.
+const sent = (n, when = "datetime('now')") => db.batch(Array.from({ length: n }, (_, i) => ({
+  sql: `INSERT INTO sms_slots (event, phone, created_at) VALUES ('invite', ?, ${when})`, args: [`p${i}@example.ch`],
+})), 'write');
+const adminCookie = async () => {
+  await post('/api/owner/otp/request', { phone: ADMIN });
+  return cookieOf(await post('/api/owner/otp/verify', { phone: ADMIN, code: await latestCode(ADMIN) }));
+};
 
 const post = (path, body, cookie) => {
   const r = request(app).post(path);
@@ -172,5 +184,69 @@ describe('limits', () => {
     expect(sendEmail).not.toHaveBeenCalled();
     expect((await post('/api/owner/otp/request', { phone: ADMIN })).status).toBe(200);
     expect(sendSms).toHaveBeenCalledOnce();
+  });
+});
+
+describe('running low on emails', () => {
+  it('keeps the last 20% of the day for draw results', async () => {
+    process.env.EMAIL_DAILY_LIMIT = '10';
+    await sent(8);
+    const code = await post('/api/owner/otp/request', { email: 'anna@example.ch' });
+    expect([code.status, code.body.code]).toEqual([429, 'codes_daily']);
+    expect(sendEmail).not.toHaveBeenCalled();
+    await takeSmsSlot('assignment', { phone: 'ben@example.ch' });
+    await takeSmsSlot('assignment', { phone: 'clara@example.ch' });
+    await expect(takeSmsSlot('assignment', { phone: 'dora@example.ch' })).rejects.toMatchObject({ daily: true });
+  });
+
+  it('stops at the monthly limit too, counting emails sent days ago', async () => {
+    process.env.EMAIL_MONTHLY_LIMIT = '5';
+    await sent(4, "datetime('now', 'start of month')");
+    const code = await post('/api/owner/otp/request', { email: 'anna@example.ch' });
+    expect([code.status, code.body.code]).toEqual([429, 'codes_daily']);
+    await takeSmsSlot('assignment', { phone: 'ben@example.ch' }); // the reserve
+  });
+
+  it('forgets an email address after a day, but keeps counting it for the month', async () => {
+    await sent(1, "datetime('now', '-25 hours')");
+    await takeSmsSlot('otp', { phone: 'anna@example.ch' });
+    const { rows } = await db.execute('SELECT phone, ip FROM sms_slots ORDER BY id');
+    expect(rows.map(r => r.phone)).toEqual([expect.stringMatching(/^(@|p0@example\.ch)$/), 'anna@example.ch']);
+    // Kept only if it is from this month; then without its address.
+    if (rows.length === 2 && rows[0].phone === '@') expect(rows[0].ip).toBeNull();
+  });
+
+  it('warns once a day when 60% are used, to ALERT_EMAIL', async () => {
+    process.env.EMAIL_DAILY_LIMIT = '10';
+    process.env.ALERT_EMAIL = 'Alerts@Example.CH';
+    await sent(5);
+    await post('/api/owner/otp/request', { email: 'anna@example.ch' }); // the 6th
+    const warnings = () => sendEmail.mock.calls.filter(([to]) => to === 'alerts@example.ch');
+    expect(warnings()).toHaveLength(1);
+    expect(warnings()[0][1].subject).toBe('Secret Clause: 6 of 10 emails used in the last 24 hours');
+    expect(warnings()[0][1].text).toContain('raise EMAIL_DAILY_LIMIT');
+    await post('/api/owner/otp/request', { email: 'ben@example.ch' });
+    expect(warnings()).toHaveLength(1);
+  });
+
+  it('without ALERT_EMAIL, warns the app admins with an email address, or only logs', async () => {
+    process.env.EMAIL_DAILY_LIMIT = '10';
+    await sent(5);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await post('/api/owner/otp/request', { email: 'anna@example.ch' });
+    expect(warn.mock.calls.join()).toContain('Emails running low: 6 of 10 used (day)');
+    expect(sendEmail).toHaveBeenCalledOnce(); // only the code: ADMIN_PHONES has no email address
+    warn.mockRestore();
+  });
+
+  it('shows app admins, and only them, how much is used', async () => {
+    await sent(3);
+    expect((await request(app).get('/api/app-admin/usage').set('Cookie', await login('marco@example.ch'))).status).toBe(403);
+    const r = await request(app).get('/api/app-admin/usage').set('Cookie', await adminCookie());
+    expect(r.body).toMatchObject({
+      email: { day: 4, dailyLimit: 100, month: 4, monthlyLimit: 3000, reservePercent: 20, warnPercent: 60 },
+      sms: { day: 1, dailyLimit: 300 },
+      smsEnabled: true,
+    });
   });
 });

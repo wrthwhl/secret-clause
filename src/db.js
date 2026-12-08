@@ -119,6 +119,12 @@ export async function initDb() {
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    -- Warnings that emails run low, one per period ('day:2026-12-08', 'month:2026-12'), so each goes out once.
+    CREATE TABLE IF NOT EXISTS email_alerts (
+      period     TEXT PRIMARY KEY,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
     CREATE TABLE IF NOT EXISTS owner_otps (
       id         INTEGER PRIMARY KEY AUTOINCREMENT,
       phone      TEXT NOT NULL,

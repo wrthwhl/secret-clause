@@ -66,6 +66,7 @@ Almost every use of the phone is *"is this the same as that?"*. A column that ho
 ## Status
 - Step 1 (address helper), step 2 (email sending and texts) and step 3 (server) are done; see git log.
 - Step 3 as built: `SMS_ENABLED=1` is the master switch (off when unset). `draws.sms_allowed` is off for new rounds; rounds that existed when the column was added keep SMS. App admins switch it with `POST /api/admin/:token/sms`. Phone logins only for app admins and numbers in a round with SMS. Email has its own daily cap, `EMAIL_DAILY_LIMIT` (default 100, Resend's free daily allowance). Each person's language is in `participants.lang`.
+- Email limits (after step 3): `EMAIL_MONTHLY_LIMIT` (default 3000, calendar month UTC; check Resend's reset date once the account exists), `EMAIL_DRAW_RESERVE_PERCENT` (default 20: codes and invitations stop at 80%, draw results may use the rest), one warning at `EMAIL_WARN_PERCENT` (default 60) per day and per month to `ALERT_EMAIL`, else to admin email addresses, else the log. Email slots keep their address one day, then only count for the month. `GET /api/app-admin/usage` gives the numbers for the admin view (step 4).
 - Browser tests (e2e) fail until step 4: the pages still only have a phone field, and new organisers can no longer log in by phone. Don't push before step 4.
 - Before the push that brings this live: set `SMS_ENABLED=1`, `RESEND_API_KEY` and `EMAIL_FROM` on Netlify, or the existing rounds stop sending SMS.
 

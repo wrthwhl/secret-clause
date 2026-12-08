@@ -60,3 +60,15 @@ const texts = (lang) => TEXTS[lang] ?? TEXTS.de;
 export const otpEmail = (code, lang) => texts(lang).otp(code);
 export const inviteEmail = (ownerName, drawName, acceptUrl, lang) => texts(lang).invite(ownerName, drawName, acceptUrl);
 export const assignmentEmail = (drawName, viewUrl, lang) => texts(lang).assignment(drawName, viewUrl);
+
+// The warning to the app's admins when emails run low. English only: it goes to the people running the app.
+export function warningEmail({ period, used, max, reservePercent }) {
+  const when = period === 'day' ? 'in the last 24 hours' : 'this month';
+  return {
+    subject: `Secret Clause: ${used} of ${max} emails used ${when}`,
+    text: `Secret Clause has sent ${used} of its ${max} emails ${when}.\n\n`
+      + `At ${100 - reservePercent}%, login codes and invitations stop until there is room again. `
+      + `The last ${reservePercent}% are kept for draw results.\n\n`
+      + `To allow more, raise ${period === 'day' ? 'EMAIL_DAILY_LIMIT' : 'EMAIL_MONTHLY_LIMIT'} in Netlify, and the Resend plan with it.`,
+  };
+}

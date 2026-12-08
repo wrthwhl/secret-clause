@@ -9,8 +9,8 @@ import { nanoid } from 'nanoid';
 import { drawAssignments, isValidDraw } from './draw.js';
 import { sendSms, deliveryStatus, RELEASE_CHECK_MESSAGE, assignmentMessage, otpMessage, inviteMessage, addedMessage } from './sms.js';
 import { normaliseAddress, isValidAddress, isEmail } from '../public/address.js';
-import { sendEmail, otpEmail, inviteEmail, assignmentEmail } from './email.js';
-import { takeSmsSlot, clientIp, SmsLimitError, unlinkSmsSlot, linkCounts } from './sms-limits.js';
+import { sendEmail, otpEmail, inviteEmail, assignmentEmail, warningEmail } from './email.js';
+import { takeSmsSlot, clientIp, SmsLimitError, unlinkSmsSlot, linkCounts, usage } from './sms-limits.js';
 import { maskName, maskAddress } from './mask.js';
 
 const app = express();
@@ -51,7 +51,41 @@ const messages = {
 };
 
 // Sends a message to an address, by email or SMS. Callers check first that SMS is allowed.
-const deliver = (address, message) => (isEmail(address) ? sendEmail(address, message.email) : sendSms(address, message.sms));
+async function deliver(address, message) {
+  if (!isEmail(address)) return sendSms(address, message.sms);
+  const sent = await sendEmail(address, message.email);
+  await warnIfEmailRunsLow();
+  return sent;
+}
+
+// Where the warning goes: ALERT_EMAIL, else the email addresses among the app admins. Nobody: only the log.
+const alertAddresses = () => (process.env.ALERT_EMAIL
+  ? process.env.ALERT_EMAIL.split(',').filter(a => a.trim()).map(normaliseAddress)
+  : adminPhones().filter(isEmail));
+
+// One warning a day for the daily limit and one a month for the monthly, once the share EMAIL_WARN_PERCENT is used.
+// Never throws: the email that triggered it was sent.
+async function warnIfEmailRunsLow() {
+  try {
+    const { email: u } = await usage();
+    const today = new Date().toISOString();
+    for (const [period, used, max, key] of [
+      ['day', u.day, u.dailyLimit, `day:${today.slice(0, 10)}`],
+      ['month', u.month, u.monthlyLimit, `month:${today.slice(0, 7)}`],
+    ]) {
+      if (!max || used * 100 < max * u.warnPercent) continue;
+      const { rowsAffected } = await db.execute({ sql: 'INSERT OR IGNORE INTO email_alerts (period) VALUES (?)', args: [key] });
+      if (!rowsAffected) continue; // already warned
+      console.warn(`Emails running low: ${used} of ${max} used (${period}).`);
+      for (const to of alertAddresses()) {
+        await takeSmsSlot('email_warning', { phone: to });
+        await sendEmail(to, warningEmail({ period, used, max, reservePercent: u.reservePercent }));
+      }
+    }
+  } catch (err) {
+    console.error('Email warning error:', err.message);
+  }
+}
 
 // Sends a message to a participant and records the outcome; rethrows on failure. A message stopped by a limit is
 // recorded only if it's one the person hasn't had yet: a blocked resend must not look like a lost message.
@@ -697,6 +731,12 @@ app.post('/api/admin/:token/auto-draw', async (req, res) => {
   });
   if (!rowsAffected) return res.status(409).json({ error: 'Everyone has already confirmed.', allConfirmed: true });
   res.json({ success: true, autoDraw: true });
+});
+
+// How much of the email and SMS limits is used, for the app admins' view.
+app.get('/api/app-admin/usage', async (req, res) => {
+  if (!isAppAdmin(await getSessionPhone(req))) return res.status(403).json({ error: 'Only app admins can see this.' });
+  res.json({ ...(await usage()), smsEnabled: smsEnabled() });
 });
 
 // App admins switch SMS on or off for a round. Turning it off doesn't touch anyone already in the round:
