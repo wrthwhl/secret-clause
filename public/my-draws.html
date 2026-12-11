@@ -158,7 +158,7 @@
   const acct = document.getElementById('accountCard');
   function acctMsg(kind, text) {
     const m = acct.querySelector('#acctMsg');
-    m.className = `msg msg-${kind}`;
+    m.className = text ? `msg msg-${kind}` : '';
     m.textContent = text;
   }
   function renderAccount(data) {
@@ -184,6 +184,7 @@
         <span>${t('account_cleanup_before')}</span>
         <input type="number" id="acctDays" min="7" max="730" value="${days ?? 28}" ${days == null ? 'disabled' : ''} aria-label="${esc(t('account_cleanup_after'))}">
         <span>${t('account_cleanup_after')}</span>
+        <button class="text-btn" id="acctDaysSave" hidden>${t('account_save')}</button>
       </div>
       <div id="acctUsage" class="acct-usage" hidden></div>
       <div id="acctMsg"></div>
@@ -192,16 +193,32 @@
     acct.querySelectorAll('[data-remove]').forEach(b => { b.onclick = () => removeAddress(b.dataset.remove); });
     if (canAdd) acct.querySelector('#acctAddBtn').onclick = () => addAddressForm(canAdd);
     const box = acct.querySelector('#acctCleanup'), daysIn = acct.querySelector('#acctDays');
-    const save = async () => {
+    const saveBtn = acct.querySelector('#acctDaysSave');
+    let savedDays = String(daysIn.value);
+    // The checkbox saves at once; a changed number waits for its Save button, which then reads "Saved ✓".
+    const save = async (fromButton) => {
       daysIn.disabled = !box.checked;
-      const value = box.checked ? Number(daysIn.value) : null;
+      const days = String(daysIn.value);
       try {
-        await postJson('/api/account/settings', { deleteAfterDays: value });
-        acctMsg('success', t('account_saved'));
+        await postJson('/api/account/settings', { deleteAfterDays: box.checked ? Number(days) : null });
+        if (!fromButton) return acctMsg('success', t('account_saved'));
+        acctMsg('', '');
+        savedDays = days;
+        if (daysIn.value === days) { // not changed again while saving
+          saveBtn.textContent = t('account_saved_tick');
+          saveBtn.disabled = true;
+        }
       } catch (err) { acctMsg('error', err.message); }
     };
-    box.onchange = save;
-    daysIn.onchange = save;
+    box.onchange = () => { daysIn.value = savedDays; saveBtn.hidden = true; save(false); };
+    daysIn.oninput = () => {
+      const changed = daysIn.value !== savedDays;
+      saveBtn.hidden = !changed;
+      saveBtn.disabled = false;
+      saveBtn.textContent = t('account_save');
+    };
+    saveBtn.onclick = () => save(true);
+    daysIn.addEventListener('keydown', e => { if (e.key === 'Enter' && !saveBtn.hidden && !saveBtn.disabled) save(true); });
     acct.querySelector('#acctDelete').onclick = deleteAccount;
     if (data.isAppAdmin) showUsage();
   }

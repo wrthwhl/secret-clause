@@ -771,6 +771,11 @@ app.post('/api/admin/:token/auto-draw', async (req, res) => {
   res.json({ success: true, autoDraw: true });
 });
 
+// Whether the site sends SMS at all, so the login form only suggests a phone number where it can work.
+app.get('/api/features', (req, res) => {
+  res.json({ sms: smsEnabled() });
+});
+
 // How much of the email and SMS limits is used, for the app admins' view.
 app.get('/api/app-admin/usage', async (req, res) => {
   if (!loginIsAdmin(await getLogin(req))) return res.status(403).json({ error: 'Only app admins can see this.' });

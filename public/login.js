@@ -8,6 +8,9 @@
     return data;
   }
 
+  let smsSite = null;
+  const smsOnSite = () => (smsSite ??= fetch('/api/features').then(r => r.json()).then(d => !!d.sms).catch(() => false));
+
   window.renderLogin = function (el, { title = '', intro = '', footer = '', onDone }) {
     let address = '';
     const show = (kind, text) => {
@@ -58,11 +61,17 @@
         <input type="text" id="loginCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6">
         <button class="btn btn-primary" id="loginVerify">${t('my_draws_verify')}</button>
         <div data-login-msg></div>
+        <p data-login-hint style="font-size:0.8rem;color:var(--muted);margin-top:0.75rem"></p>
         <div class="row-links">
           <button class="text-btn" id="loginBack">${t('check_back')}</button>
           <button class="text-btn" id="loginResend">${t('code_resend')}</button>
         </div>
       `;
+      // Nothing says whether the address is known, so the hint only points to the other kind of address.
+      const hint = el.querySelector('[data-login-hint]');
+      if (isEmailAddress(address)) {
+        smsOnSite().then(sms => { hint.textContent = t(sms ? 'login_hint_email_sms' : 'login_hint_email'); });
+      } else hint.textContent = t('login_hint_phone');
       const input = el.querySelector('#loginCode');
       const btn = el.querySelector('#loginVerify');
       const verify = async () => {

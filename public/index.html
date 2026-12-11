@@ -316,6 +316,8 @@
     const form = readForm();
     if (!form.name || !form.ownerName) return showMsg('msg', 'error', t('home_fill_both'));
     if (!loggedInPhone && !form.phone) return showMsg('msg', 'error', t('home_phone_required'));
+    // New rounds are made with an email address; admins log in by phone on "My draws" first.
+    if (!loggedInPhone && !isEmailAddress(form.phone)) return showMsg('msg', 'error', t('home_email_only'));
     const invalid = loggedInPhone ? null : await addressError(form.phone);
     if (invalid) return showMsg('msg', 'error', invalid);
 
