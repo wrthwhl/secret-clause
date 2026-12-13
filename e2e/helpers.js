@@ -86,6 +86,7 @@ export async function receiver(page, phone) {
   await page.goto(await link(phone, /(?:Wen du beschenkst|who you're giving)[\s\S]*?(http\S+)/));
   await expect(page.locator('.reveal-tap')).toBeVisible();
   await expect(page.locator('.reveal-name')).toHaveCount(0); // not before the tap
+  await expect(page.locator('.reveal-stage.ready')).toBeVisible(); // Santa has loaded
   await page.getByRole('button', { name: 'Click to reveal' }).click();
   return page.locator('.reveal-name').innerText();
 }
