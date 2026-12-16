@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { sendEmail, EmailError } from '../src/email.js';
 
-const env = { RESEND_API_KEY: 're_test', EMAIL_FROM: 'Secret Clause <hallo@secret-clause.cloud>' };
+const env = { RESEND_API_KEY: 're_test', EMAIL_FROM: 'Secret Clause <hallo@secret-clause.wrthwhl.cloud>' };
 const answer = (status, body) => vi.fn().mockResolvedValue({ ok: status < 300, status, json: async () => body });
 
 afterEach(() => vi.unstubAllGlobals());
@@ -23,6 +23,37 @@ describe('sendEmail', () => {
     expect(err).toBeInstanceOf(EmailError);
     expect(err.message).toBe('Invalid `to` field.');
     expect(err.code).toBe(422);
+  });
+
+  const tooFast = { ok: false, status: 429, json: async () => ({ name: 'rate_limit_exceeded', message: 'Too many requests.' }), headers: new Headers({ 'retry-after': '1' }) };
+  const send = () => sendEmail('x@y.ch', { subject: 'S', text: 'T' }, env).catch(e => e);
+  const afterWaiting = async (fetch) => {
+    vi.stubGlobal('fetch', fetch);
+    vi.useFakeTimers();
+    const result = send();
+    await vi.runAllTimersAsync();
+    vi.useRealTimers();
+    return result;
+  };
+
+  it('tries again when Resend says it came too fast', async () => {
+    const fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ id: 'abc' }) })
+      .mockResolvedValueOnce(tooFast).mockResolvedValueOnce(tooFast);
+    expect(await afterWaiting(fetch)).toEqual({ id: 'abc' });
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('gives up after five more tries', async () => {
+    const fetch = vi.fn().mockResolvedValue(tooFast);
+    expect((await afterWaiting(fetch)).code).toBe(429);
+    expect(fetch).toHaveBeenCalledTimes(6);
+  });
+
+  it('does not try again when the quota is used up', async () => {
+    const fetch = answer(429, { name: 'daily_quota_exceeded', message: 'Quota.' });
+    vi.stubGlobal('fetch', fetch);
+    expect((await send()).message).toBe('Quota.');
+    expect(fetch).toHaveBeenCalledOnce();
   });
 
   it('refuses to send without a key or sender', async () => {

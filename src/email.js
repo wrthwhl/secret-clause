@@ -8,17 +8,29 @@ export class EmailError extends Error {
   }
 }
 
+// Resend takes only so many requests a second, and a draw sends all its emails at once. A refusal for coming too
+// fast is tried again after the wait Resend asks for, plus a random part so the refused ones don't come back together.
+// A used-up daily or monthly quota is a 429 too, but waiting doesn't help there.
+const RETRIES = 5;
+const MAX_WAIT_S = 5;
+
 export async function sendEmail(to, { subject, text }, env = process.env) {
   if (!env.RESEND_API_KEY || !env.EMAIL_FROM) throw new EmailError('Email is not set up (RESEND_API_KEY, EMAIL_FROM).');
-  const res = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: env.EMAIL_FROM, to: [to], subject, text }),
-    signal: AbortSignal.timeout(10_000),
-  });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new EmailError(body.message || `Resend answered ${res.status}`, res.status);
-  return { id: body.id };
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: env.EMAIL_FROM, to: [to], subject, text }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.ok) return { id: body.id };
+    const wait = Number(res.headers?.get('retry-after') ?? 1);
+    if (res.status !== 429 || body.name !== 'rate_limit_exceeded' || attempt === RETRIES || !(wait <= MAX_WAIT_S)) {
+      throw new EmailError(body.message || `Resend answered ${res.status}`, res.status);
+    }
+    await new Promise(done => setTimeout(done, (wait + Math.random()) * 1000));
+  }
 }
 
 // The emails, in the language the person used on the site (de or en; anything else gets German, as the SMS do).
