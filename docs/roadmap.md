@@ -7,7 +7,6 @@ Open work, roughly in order. Details live in the linked plans.
 - Netlify: check the values of `RESEND_API_KEY`, `EMAIL_FROM`, `SMS_ENABLED=1` and `ADMINS`. Previews and branch
   deploys have no access to the live database.
 - A fresh database backup; after the deploy, check that old rounds still send SMS and send one real SMS and email.
-- Wording for a failed login email: the error still says "Could not send SMS".
 
 ## Features
 - Accounts optional for participants (decided 16 December 2026).

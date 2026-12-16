@@ -684,7 +684,7 @@ app.post('/api/admin/:token/participants/:id/notify', async (req, res) => {
       { event: 'resend assignment', roundId: draw.id, participant: p, receiver: p.receiver_name, hasLink: true });
   } else {
     try { await sendToParticipant(draw, p, messages.assignment(draw, viewUrl, p.lang), 'assignment_resent'); }
-    catch (err) { return res.status(smsStatus(err)).json({ error: 'Could not send SMS.' }); }
+    catch (err) { return res.status(smsStatus(err)).json({ error: 'Could not send the message.', code: 'send_failed' }); }
   }
   res.json({ success: true });
 });
@@ -708,7 +708,7 @@ app.post('/api/admin/:token/participants/:id/resend', async (req, res) => {
       { event: 'resend invite', roundId: draw.id, participant, organiser: draw.owner_name, hasTitle: true, hasLink: true });
   } else {
     try { await sendToParticipant(draw, participant, messages.invite(draw, acceptUrl, participant.lang), 'invite_resent'); }
-    catch (err) { return res.status(smsStatus(err)).json({ error: 'Could not send SMS.' }); }
+    catch (err) { return res.status(smsStatus(err)).json({ error: 'Could not send the message.', code: 'send_failed' }); }
   }
   res.json({ success: true });
 });
@@ -853,7 +853,7 @@ app.post('/api/draws/:slug/check-invite', async (req, res) => {
       { event: 'resend invite (check-invite)', roundId: draw.id, participant, organiser: draw.owner_name, hasTitle: true, hasLink: true });
   } else {
     try { await sendToParticipant(draw, participant, messages.invite(draw, acceptUrl, participant.lang), 'check_invite', clientIp(req)); }
-    catch (err) { return res.status(smsStatus(err)).json({ error: 'Could not send SMS.' }); }
+    catch (err) { return res.status(smsStatus(err)).json({ error: 'Could not send the message.', code: 'send_failed' }); }
   }
   return res.json({ status: 'sent' });
 });
@@ -911,7 +911,7 @@ app.post('/api/draws/:slug/join/code', async (req, res) => {
   if (!j) return;
   if (!j.needsCode) return res.json({ success: true, needsCode: false });
   // Someone with this phone asked not to be texted about this round.
-  if (await isBlocked(j.draw.id, j.phone)) return res.status(429).json({ error: 'Could not send SMS.' });
+  if (await isBlocked(j.draw.id, j.phone)) return res.status(429).json({ error: 'Could not send the message.', code: 'send_failed' });
   const onStuck = (reason) => noteJoinIssue(j, reason);
   if (await sendCode(req, res, j.phone, { onStuck, linkId: j.draw.link_id, lang: j.lang })) res.json({ success: true, needsCode: true });
 });
@@ -1073,7 +1073,7 @@ async function sendCode(req, res, normalised, { onStuck = async () => {}, linkId
     for (const id of logIds) await logSms(id, 'otp', 'failed', reason);
     if (linkId) await unlinkSmsSlot(slot);
     await onStuck('sms');
-    res.status(500).json({ error: 'Could not send SMS. Please try again.' });
+    res.status(500).json({ error: 'Could not send the message.', code: 'send_failed' });
     return false;
   }
   for (const id of logIds) await logSms(id, 'otp', 'sent');

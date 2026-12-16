@@ -143,7 +143,7 @@ describe('when an email cannot be sent', () => {
   it('a login code: the form says so', async () => {
     sendEmail.mockRejectedValueOnce(down);
     const r = await post('/api/owner/otp/request', { email: 'anna@example.ch' });
-    expect(r.status).toBe(500);
+    expect([r.status, r.body.code]).toEqual([500, 'send_failed']);
   });
 
   it('an invitation: the person is added, and the failure is recorded', async () => {
