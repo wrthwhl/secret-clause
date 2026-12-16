@@ -15,11 +15,21 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the upgrade test reads the code that is live
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 20 # as on Netlify (netlify.toml)
           cache: npm
       - run: npm ci
+      - name: Upgrade test starts from the version that is live
+        run: |
+          live=$(curl -fsS -m 20 "$SITE/version.txt" | tr -d '[:space:]') || live=
+          # Until the site says which commit it runs: the one from before email login.
+          [[ "$live" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "$live^{commit}" || live=8dd5cb4
+          node scripts/live-schema.js "$live"
+        env:
+          SITE: https://secret-clause.wrthwhl.cloud
       - name: Unit and API tests
         run: npm test
       - name: Browser tests (the Chrome that GitHub's runner already has)

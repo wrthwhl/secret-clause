@@ -10,3 +10,5 @@ data/
 *.db
 .DS_Store
 /screenshots/
+# Written by the Netlify build
+/public/version.txt

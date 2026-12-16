@@ -1,5 +1,8 @@
 [build]
   publish = "public"
+  # A failing test stops the build, so the version that is live stays. version.txt says which commit is live
+  # (.github/workflows/live-check.yml and test.yml read it). The browser tests run in GitHub only.
+  command = "npm test && echo $COMMIT_REF > public/version.txt"
   functions = "api"
 
 [build.environment]

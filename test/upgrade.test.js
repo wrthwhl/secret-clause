@@ -5,7 +5,11 @@ import { createClient } from '@libsql/client';
 import { createHash } from 'crypto';
 import request from 'supertest';
 
-// Starts this version on a database of the one that is live now, with a finished round in it.
+// Starts this version on a database of the one that is live, with a finished and an open round in it.
+// CI first rebuilds the schema from the commit that is live (scripts/live-schema.js). The committed file is from
+// before email login; the tests for that one-time change run only on such a database.
+const SCHEMA = readFileSync('test/fixtures/live-2026-12.sql', 'utf8');
+const beforeEmail = !SCHEMA.includes('sms_allowed');
 const dir = mkdtempSync(`${tmpdir()}/secret-clause-upgrade-`);
 const oldPath = process.env.DB_PATH;
 let app, db, initDb;
@@ -13,7 +17,7 @@ const linkHash = (code) => createHash('sha256').update(code).digest('hex');
 
 beforeAll(async () => {
   const old = createClient({ url: `file:${dir}/live.db` });
-  await old.executeMultiple(readFileSync('test/fixtures/live-2026-12.sql', 'utf8'));
+  await old.executeMultiple(SCHEMA);
   await old.executeMultiple(`
     INSERT INTO draws (id, name, slug, admin_token, owner_name, owner_phone, drawn_at)
       VALUES (1, 'Finished', 'finished', 'admintoken', 'Olivia', '079 100 00 09', '2026-12-01 10:00:00');
@@ -71,7 +75,7 @@ it('changes the numbers and nothing else, however often it starts', async () => 
   expect((await db.execute('SELECT drawn_at FROM draws WHERE id = 1')).rows[0].drawn_at).toBe('2026-12-01 10:00:00');
 });
 
-it('rounds from before keep their SMS; rounds made later start without, also after a restart', async () => {
+it.runIf(beforeEmail)('rounds from before keep their SMS; rounds made later start without, also after a restart', async () => {
   expect((await db.execute('SELECT sms_allowed FROM draws WHERE id = 1')).rows[0].sms_allowed).toBe(1);
   await db.execute("INSERT INTO draws (id, name, slug, admin_token, owner_name) VALUES (2, 'New', 'new', 'admin2', 'O')");
   for (let i = 0; i < 2; i++) await initDb();
@@ -91,7 +95,7 @@ it('a join link given out before still works', async () => {
 });
 
 // Last: it takes the column away again. A trigger stands in for a start that is cut off before the update.
-it('a start that fails halfway adds no SMS column, so the next one does both', async () => {
+it.runIf(beforeEmail)('a start that fails halfway adds no SMS column, so the next one does both', async () => {
   await db.execute('ALTER TABLE draws DROP COLUMN sms_allowed');
   await db.execute("CREATE TRIGGER cut BEFORE UPDATE ON draws BEGIN SELECT RAISE(ABORT, 'cut off'); END");
   const log = vi.spyOn(console, 'error').mockImplementation(() => {});
