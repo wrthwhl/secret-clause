@@ -6,7 +6,7 @@ import { db, initDb, linkHash } from '../src/db.js';
 vi.mock('../src/sms.js', async (importOriginal) => ({ ...(await importOriginal()), sendSms: vi.fn().mockResolvedValue({}) }));
 vi.mock('../src/email.js', async (importOriginal) => ({ ...(await importOriginal()), sendEmail: vi.fn().mockResolvedValue({}) }));
 const { sendSms } = await import('../src/sms.js');
-const { sendEmail } = await import('../src/email.js');
+const { sendEmail, EmailError } = await import('../src/email.js');
 const { default: app } = await import('../src/app.js');
 const { takeSmsSlot } = await import('../src/sms-limits.js');
 
@@ -130,6 +130,43 @@ describe('SMS is off by default', () => {
 
     expect((await post('/api/owner/otp/request', { phone: ADMIN })).status).toBe(200);
     expect(sendSms).toHaveBeenCalledOnce();
+  });
+});
+
+describe('when an email cannot be sent', () => {
+  const down = new EmailError('Resend answered 429', 429);
+  let log;
+  beforeEach(() => { log = vi.spyOn(console, 'error').mockImplementation(() => {}); });
+  afterEach(() => { log.mockRestore(); sendEmail.mockResolvedValue({}); });
+  const failures = async () => (await db.execute("SELECT event, error FROM sms_log WHERE status = 'failed'")).rows.map(r => [r.event, r.error]);
+
+  it('a login code: the form says so', async () => {
+    sendEmail.mockRejectedValueOnce(down);
+    const r = await post('/api/owner/otp/request', { email: 'anna@example.ch' });
+    expect(r.status).toBe(500);
+  });
+
+  it('an invitation: the person is added, and the failure is recorded', async () => {
+    const { adminToken } = await newRound(await login('marco@example.ch'), 'strict');
+    sendEmail.mockRejectedValueOnce(down);
+    const r = await post(`/api/admin/${adminToken}/participants`, { name: 'Anna', email: 'anna@example.ch' });
+    expect(r.body).toMatchObject({ success: true, smsFailed: true });
+    expect(await failures()).toEqual([['invite', '429: Resend answered 429']]);
+  });
+
+  it('a result: the draw is saved, the others are told, and it can be sent again', async () => {
+    const { adminToken } = await newRound(await login('marco@example.ch'));
+    for (const name of ['anna', 'ben', 'clara']) await post(`/api/admin/${adminToken}/participants`, { name, email: `${name}@example.ch` });
+    await db.execute("UPDATE participants SET status = 'confirmed'");
+    sendEmail.mockClear();
+    sendEmail.mockImplementation(async (to) => { if (to === 'ben@example.ch') throw down; return {}; });
+    const r = await post(`/api/admin/${adminToken}/draw`, {});
+    expect(r.body.smsFailed.map(f => f.name)).toEqual(['ben']);
+    expect(sendEmail).toHaveBeenCalledTimes(3);
+    expect((await db.execute('SELECT COUNT(*) AS n FROM assignments')).rows[0].n).toBe(3);
+    sendEmail.mockResolvedValue({});
+    const { id } = (await db.execute("SELECT id FROM participants WHERE name = 'ben'")).rows[0];
+    expect((await post(`/api/admin/${adminToken}/participants/${id}/notify`, {})).status).toBe(200);
   });
 });
 

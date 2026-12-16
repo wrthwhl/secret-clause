@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
-    "test": "vitest run --dir test",
+    "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "screenshots": "SCREENSHOTS=1 playwright test readme-screenshots",

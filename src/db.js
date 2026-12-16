@@ -190,10 +190,15 @@ export async function initDb() {
 
   // Whether a round may send SMS (see smsOn in app.js). Off for new rounds. Rounds from before this column have
   // only phone numbers, so they keep their SMS: the UPDATE runs only in the start that adds the column.
+  // Both in one transaction: a start cut off in between would otherwise leave those rounds without SMS for good.
   try {
-    await db.execute('ALTER TABLE draws ADD COLUMN sms_allowed INTEGER NOT NULL DEFAULT 0');
-    await db.execute('UPDATE draws SET sms_allowed = 1');
-  } catch {}
+    await db.batch([
+      'ALTER TABLE draws ADD COLUMN sms_allowed INTEGER NOT NULL DEFAULT 0',
+      'UPDATE draws SET sms_allowed = 1',
+    ], 'write');
+  } catch (err) {
+    if (!String(err.message).includes('duplicate column')) console.error('SMS column error:', err.message);
+  }
 
   try { await keepOldJoinLinks(); } catch (err) { console.error('join link conversion error:', err.message); }
 

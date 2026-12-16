@@ -8,6 +8,10 @@ try { rmSync(TEST_DB); } catch {}
 // would change what the tests see. Every setting a test needs is set here or in the test itself.
 process.env.DOTENV_CONFIG_PATH = '/nonexistent/secret-clause-test.env';
 
+// Nor anything from the shell: with these set, tests would use (and empty) a real database or send real emails.
+for (const name of ['TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN', 'RESEND_API_KEY', 'EMAIL_FROM',
+  'TWILIO_API_KEY_SID', 'TWILIO_API_KEY_SECRET', 'DEV_LOG_OTP', 'ALERT_EMAIL']) delete process.env[name];
+
 process.env.DB_PATH = TEST_DB;
 process.env.BASE_URL = 'http://localhost:3000';
 process.env.TWILIO_ACCOUNT_SID = 'ACtest';

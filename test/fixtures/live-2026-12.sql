@@ -1,4 +1,4 @@
--- Database of the version that is live in December 2026 (commit d130a46).
+-- Database of the version that is live in December 2026 (commit 8dd5cb4).
 CREATE TABLE draws (
       id           INTEGER PRIMARY KEY AUTOINCREMENT,
       name         TEXT    NOT NULL,
@@ -9,7 +9,7 @@ CREATE TABLE draws (
       invite_mode  TEXT    NOT NULL DEFAULT 'relaxed',
       drawn_at     TEXT    DEFAULT NULL,
       created_at   TEXT    NOT NULL DEFAULT (datetime('now'))
-    , owner_phone TEXT DEFAULT NULL, auto_draw INTEGER NOT NULL DEFAULT 0);
+    , owner_phone TEXT DEFAULT NULL, auto_draw INTEGER NOT NULL DEFAULT 0, has_join_links INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE participants (
       id               INTEGER PRIMARY KEY AUTOINCREMENT,
       draw_id          INTEGER NOT NULL REFERENCES draws(id),
@@ -20,7 +20,7 @@ CREATE TABLE participants (
       status           TEXT    NOT NULL DEFAULT 'confirmed',
       token_expires_at TEXT    NOT NULL,
       joined_at        TEXT    NOT NULL DEFAULT (datetime('now'))
-    );
+    , link_id INTEGER DEFAULT NULL);
 CREATE TABLE assignments (
       id          INTEGER PRIMARY KEY AUTOINCREMENT,
       draw_id     INTEGER NOT NULL REFERENCES draws(id),
@@ -42,6 +42,46 @@ CREATE TABLE sms_log (
       status         TEXT    NOT NULL DEFAULT 'sent',
       error          TEXT    DEFAULT NULL,
       sent_at       TEXT    NOT NULL DEFAULT (datetime('now'))
+    );
+CREATE TABLE sms_blocks (
+      draw_id INTEGER NOT NULL REFERENCES draws(id),
+      phone   TEXT NOT NULL,
+      PRIMARY KEY (draw_id, phone)
+    );
+CREATE TABLE join_links (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      draw_id    INTEGER NOT NULL REFERENCES draws(id),
+      number     INTEGER NOT NULL,
+      name       TEXT NOT NULL DEFAULT '',
+      hash       TEXT NOT NULL UNIQUE,
+      expires_at TEXT NOT NULL,
+      stopped    INTEGER NOT NULL DEFAULT 0,
+      joins      INTEGER NOT NULL DEFAULT 0,
+      visits     INTEGER NOT NULL DEFAULT 0,
+      removed    INTEGER NOT NULL DEFAULT 0,
+      UNIQUE (draw_id, number)
+    );
+CREATE TABLE join_issues (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      draw_id    INTEGER NOT NULL REFERENCES draws(id),
+      phone      TEXT NOT NULL,
+      name       TEXT NOT NULL,
+      reason     TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE (draw_id, phone)
+    );
+CREATE TABLE sms_slots (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      event      TEXT NOT NULL,
+      phone      TEXT NOT NULL,
+      draw_id    INTEGER DEFAULT NULL,
+      ip         TEXT DEFAULT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    , link_id INTEGER DEFAULT NULL);
+CREATE TABLE passphrase_tries (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      ip         TEXT DEFAULT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 CREATE TABLE owner_otps (
       id         INTEGER PRIMARY KEY AUTOINCREMENT,
