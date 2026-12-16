@@ -12,3 +12,7 @@ data/
 /screenshots/
 # Written by the Netlify build
 /public/version.txt
+# Private working files, kept out of the repository
+/graphics/
+/og/
+/docs/abuse-review.md

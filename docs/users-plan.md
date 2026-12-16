@@ -111,6 +111,9 @@ without choosing to. Each user has a setting (wording to be agreed in step 4):
 5. Then step 4 of the no-SMS plan: the pages, including "Add email / Add phone" and the admin view.
 
 ## Decisions
+- Accounts are optional for participants (decided 16 December 2026, not built yet: today joining by link with a
+  code, or logging in with a code, makes an account).
+- A new app admin needs an account with a verified mobile number first (decided 16 December 2026).
 - Admins come only from `ADMINS` for now.
   - TODO: manage admins in the admin view later.
 - Rounds belong to the organiser's user (decided 8 December 2026).
@@ -128,14 +131,14 @@ without choosing to. Each user has a setting (wording to be agreed in step 4):
 - Step 3 done: `ADMINS` (emails) replaces `ADMIN_PHONES`. Admin = email in `ADMINS` and a phone on the account.
   An admin by email without a phone may add it by SMS; `my-draws` returns `adminNeedsPhone`. The release check texts
   the first listed admin's phone; low-email warnings go to the `ADMINS` emails unless `ALERT_EMAIL` is set.
-  The e2e tests need the admin's account (email and phone) seeded: to do with step 4.
-- Before the push, on Netlify: set `ADMINS`, remove `ADMIN_PHONES`. After it: log in by phone and add your email
+- Before the push, on Netlify: set `ADMINS`. Remove `ADMIN_PHONES` once there is no going back. After it: log in by phone and add your email
   (or the other way round), or the release check has no phone to text.
 - Step 4 done (part): `POST /api/account/settings` ({deleteAfterDays: 7–730 or null}); `my-draws` returns
   `deleteAfterDays`. The daily cleanup (`deleteUnusedAccounts` in `src/cleanup.js`) deletes accounts past their
   time since the last login (or since they were made) that organise no round and whose addresses are in no round
   (any status). Admins are kept. `POST /api/account/delete` ({confirm: true}) deletes the account and its logins;
   refused with `owns_rounds` (and the rounds) while the person organises one.
+- Step 5 done: the pages, including adding an address and the usage numbers for app admins.
 - Still to build, each needs wording first: handing a round over or deleting it (with the message to participants
   and the note at the old link), the warning email before an account is deleted, the optional end date, and the
   pair fingerprints with consent.
