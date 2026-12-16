@@ -2,11 +2,7 @@
 
 Open work, roughly in order. Details live in the linked plans.
 
-## Before going live with email
-- Resend account and DNS for `secret-clause.wrthwhl.cloud`.
-- Netlify: check the values of `RESEND_API_KEY`, `EMAIL_FROM`, `SMS_ENABLED=1` and `ADMINS`. Previews and branch
-  deploys have no access to the live database.
-- A fresh database backup; after the deploy, check that old rounds still send SMS and send one real SMS and email.
+Email login and accounts went live on 16 December 2026.
 
 ## Features
 - Accounts optional for participants (decided 16 December 2026).
@@ -21,9 +17,10 @@ Open work, roughly in order. Details live in the linked plans.
   (e.g. "the draw is done") as a free alternative to email and SMS. Added 10 December 2026.
 
 ## Later
+- Replace `module.register()` in the browser test server before the next Node upgrade.
 - Encrypting who gives to whom: decide before opening the app beyond family.
 - A staging deploy with its own database.
 - Publishing only after the browser tests too (the Netlify build runs the unit tests).
-- Remove the one-off conversions at start (`linkUsers`, `unifyPhones`, `keepOldJoinLinks`) once live.
+- Remove the one-off conversions at start (`linkUsers`, `unifyPhones`, `keepOldJoinLinks`); they can go now.
 - `SMS_COUNTRIES` (only send SMS to the countries the app is for), if the site opens up.
 - Parked ideas: draw flow for organisers, gift-wish signal.
