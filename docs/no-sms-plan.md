@@ -56,7 +56,7 @@ Almost every use of the phone is *"is this the same as that?"*. A column that ho
 6. Real test with live email on a test round, then push.
 
 ## Decided (8 December 2026)
-- Sender domain: `secret-clause.cloud`; DNS is on Cloudflare, Marco can add records.
+- Sender domain: `secret-clause.wrthwhl.cloud` (changed 16 December 2026; `secret-clause.cloud` isn't set up). DNS is on Cloudflare, Marco can add records.
 - Email language: the language the person used on the site. Stored per person (`lang`); someone the organiser adds gets the organiser's language until they visit themselves.
 - Fields: where SMS is allowed, show a phone field and an email field; otherwise email only.
 - SMS stays possible per round (later per group or organiser), see "Where SMS is allowed".

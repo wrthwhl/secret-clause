@@ -1,5 +1,5 @@
 // Sends email through Resend (https://resend.com/docs/api-reference/emails/send-email).
-// Needs RESEND_API_KEY and EMAIL_FROM, e.g. "Secret Clause <hallo@secret-clause.cloud>".
+// Needs RESEND_API_KEY and EMAIL_FROM, e.g. "Secret Clause <hallo@secret-clause.wrthwhl.cloud>".
 
 export class EmailError extends Error {
   constructor(message, status) {
