@@ -8,7 +8,7 @@
 
 [build.environment]
   SECRETS_SCAN_ENABLED = "false"
-  NODE_VERSION = "20"
+  NODE_VERSION = "26"
 
 [functions]
   node_bundler = "esbuild"

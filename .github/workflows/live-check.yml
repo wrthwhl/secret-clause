@@ -18,10 +18,10 @@ jobs:
     env:
       SITE: https://secret-clause.wrthwhl.cloud
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
-          node-version: 20
+          node-version: 26
       - name: Wait for the new version
         run: |
           for attempt in $(seq 60); do

@@ -16,7 +16,7 @@
     "backup": "node --env-file=.env scripts/backup-db.js"
   },
   "engines": {
-    "node": ">=20.x"
+    "node": ">=24.x"
   },
   "dependencies": {
     "@libsql/client": "^0.14.0",

@@ -14,12 +14,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0 # the upgrade test reads the code that is live
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
-          node-version: 20 # as on Netlify (netlify.toml)
+          node-version: 26 # as on Netlify (netlify.toml)
           cache: npm
       - run: npm ci
       - name: Upgrade test starts from the version that is live
