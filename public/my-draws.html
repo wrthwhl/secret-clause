@@ -41,13 +41,16 @@
     .draw-item .actions { display: flex; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.55rem; }
     .draw-item .actions .btn { width: auto; font-size: 0.78rem; padding: 0.35rem 0.75rem; text-decoration: none; }
     /* Account: one row per address, then the settings */
-    .acct-row { display: flex; align-items: center; gap: 0.5rem; padding: 0.45rem 0; border-bottom: 1px solid var(--border); font-size: 0.85rem; }
+    /* Where there is no room beside the label, the address takes the next line instead of breaking apart. */
+    .acct-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.15rem 0.5rem; padding: 0.45rem 0; border-bottom: 1px solid var(--border); font-size: 0.85rem; }
     .acct-row .k { color: var(--muted); min-width: 7.5rem; }
-    .acct-row .v { flex: 1; word-break: break-all; }
+    .acct-row .v { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
     .acct-add { margin-top: 0.75rem; }
     .acct-add .btn { width: auto; font-size: 0.78rem; padding: 0.35rem 0.75rem; }
-    .acct-cleanup { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem; font-size: 0.85rem; margin-top: 1rem; }
-    .acct-cleanup input[type=number] { width: 4.5rem; margin: 0; padding: 0.3rem 0.4rem; }
+    /* One sentence with the number inside it, so it wraps as running text, indented past the checkbox. */
+    .acct-cleanup { font-size: 0.85rem; line-height: 2.2; margin-top: 1rem; padding-left: 1.5rem; }
+    .acct-cleanup input[type=checkbox] { margin: 0 0.5rem 0 -1.5rem; width: 1rem; vertical-align: -0.15em; }
+    .acct-cleanup input[type=number] { display: inline-block; width: 4rem; margin: 0 0.15rem; padding: 0.15rem 0.4rem; }
     .acct-usage { font-size: 0.8rem; color: var(--muted); margin-top: 1rem; }
     .acct-usage p { margin: 0.15rem 0; }
   </style>
