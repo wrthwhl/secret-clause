@@ -41,9 +41,10 @@ const TEXTS = {
       subject: `Dein Secret-Clause-Code: ${code}`,
       text: `Dein Code: ${code}\nEr gilt 10 Minuten.\n\nHast du keinen Code verlangt? Dann kannst du diese E-Mail einfach ignorieren.`,
     }),
-    invite: (owner, round, link) => ({
+    invite: (owner, round, link, again) => ({
       subject: `${owner} lädt dich zum Wichteln ein`,
-      text: `${owner} hat dich zur Wichtelrunde „${round}" eingeladen.\n\nEinladung annehmen:\n${link}\n\n`
+      text: (again ? `${owner} lädt dich wieder zur Wichtelrunde „${round}" ein.\n\n` : `${owner} hat dich zur Wichtelrunde „${round}" eingeladen.\n\n`)
+        + `Einladung annehmen:\n${link}\n\n`
         + `Kennst du ${owner} nicht? Öffne den Link und tippe auf „Das bin ich nicht". Dann bekommst du keine Nachrichten mehr zu dieser Runde.`,
     }),
     assignment: (round, link) => ({
@@ -56,9 +57,10 @@ const TEXTS = {
       subject: `Your Secret Clause code: ${code}`,
       text: `Your code: ${code}\nIt's valid for 10 minutes.\n\nDidn't ask for a code? Then you can simply ignore this email.`,
     }),
-    invite: (owner, round, link) => ({
+    invite: (owner, round, link, again) => ({
       subject: `${owner} invites you to a Secret Santa`,
-      text: `${owner} has invited you to the Secret Santa round "${round}".\n\nAccept the invitation:\n${link}\n\n`
+      text: (again ? `${owner} invites you to "${round}" again.\n\n` : `${owner} has invited you to the Secret Santa round "${round}".\n\n`)
+        + `Accept the invitation:\n${link}\n\n`
         + `Don't know ${owner}? Open the link and tap "This isn't me". You won't get any more messages about this round.`,
     }),
     assignment: (round, link) => ({
@@ -70,7 +72,7 @@ const TEXTS = {
 
 const texts = (lang) => TEXTS[lang] ?? TEXTS.de;
 export const otpEmail = (code, lang) => texts(lang).otp(code);
-export const inviteEmail = (ownerName, drawName, acceptUrl, lang) => texts(lang).invite(ownerName, drawName, acceptUrl);
+export const inviteEmail = (ownerName, drawName, acceptUrl, lang, again = false) => texts(lang).invite(ownerName, drawName, acceptUrl, again);
 export const assignmentEmail = (drawName, viewUrl, lang) => texts(lang).assignment(drawName, viewUrl);
 
 // The warning to the app's admins when emails run low. English only: it goes to the people running the app.

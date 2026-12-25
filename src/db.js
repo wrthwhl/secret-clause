@@ -183,6 +183,8 @@ export async function initDb() {
     `ALTER TABLE draws ADD COLUMN owner_user_id INTEGER DEFAULT NULL`,
     // The user of a full login; empty for a link login (participant_id set). phone: the address they logged in with.
     `ALTER TABLE owner_sessions ADD COLUMN user_id INTEGER DEFAULT NULL`,
+    // 1 = copied from an earlier round: their invitation says "again".
+    `ALTER TABLE participants ADD COLUMN invited_again INTEGER NOT NULL DEFAULT 0`,
   ];
   for (const sql of migrations) {
     try { await db.execute(sql); } catch {}

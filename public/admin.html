@@ -352,6 +352,8 @@
           ${data.testLog.map(e => `<div class="test-log-item"><strong>${esc(e.giver)}</strong> → ${esc(e.receiver)}<a href="${esc(e.viewUrl)}" target="_blank">${t('admin_view')}</a></div>`).join('')}
         </div>` : ''}`}
 
+      ${data.canStartAgain ? `<button class="btn btn-ghost" style="width:100%;margin-top:1rem" onclick="renderAgain()">${t('admin_again_btn')}</button>` : ''}
+
       ${drawn ? `
       <div class="divider" style="margin-top:1.25rem"></div>
       <div class="quiet-link">${linkBox('roundUrl', t('admin_round_link_label'), `${location.origin}/draws/${data.slug}`, t('admin_round_link_hint'))}</div>` : ''}
@@ -367,6 +369,59 @@
     if (!drawn) {
       document.getElementById('addName').addEventListener('keydown', e => { if (e.key === 'Enter') addParticipant(); });
       document.getElementById('addPhone').addEventListener('keydown', e => { if (e.key === 'Enter') addParticipant(); });
+    }
+  }
+
+  // A new round with the same people: choose who to invite, then create it and go there.
+  function renderAgain() {
+    const people = drawData.participants.filter(p => p.status !== 'declined');
+    const mine = (p) => drawData.myIds.includes(p.id);
+    const reachable = (p) => drawData.isTest || drawData.againSms || mine(p) || p.phone.includes('@');
+    document.getElementById('mainCard').innerHTML = `
+      <p style="font-family:'Playfair Display',serif;font-size:1.2rem;color:var(--gold);margin-bottom:0.75rem">${t('admin_again_title')}</p>
+      <label for="againName">${t('admin_again_name')}</label>
+      <input type="text" id="againName" maxlength="60" value="${esc(drawData.name)}">
+      <div style="margin:1rem 0">
+        ${people.map(p => `
+          <label class="auto-draw">
+            <input type="checkbox" data-again="${p.id}" data-mine="${mine(p) ? 1 : ''}" ${reachable(p) ? 'checked' : 'disabled'}>
+            <span>${esc(p.name)}<span class="hint">${reachable(p) ? esc(formatAddress(p.phone)) : th('admin_again_no_sms', { name: p.name })}</span></span>
+          </label>`).join('')}
+      </div>
+      <p class="draw-hint" style="margin-bottom:0.75rem">${t('admin_again_note')}</p>
+      <button class="btn btn-primary" id="againSend" style="width:100%" onclick="startAgain()"></button>
+      <button class="btn btn-ghost" style="width:100%;margin-top:0.5rem" onclick="render(drawData)">${t('admin_again_cancel')}</button>
+      <div id="addMsg"></div>`;
+    document.querySelectorAll('[data-again]').forEach(box => box.addEventListener('change', countAgain));
+    countAgain();
+  }
+
+  // The button says how many invitations go out; the organiser's own place needs none.
+  function countAgain() {
+    const ticked = [...document.querySelectorAll('[data-again]:checked')];
+    const n = ticked.filter(box => !box.dataset.mine).length;
+    const btn = document.getElementById('againSend');
+    btn.disabled = !ticked.length;
+    btn.textContent = n === 1 ? t('admin_again_send_one') : n ? t('admin_again_send').replace('{n}', n) : t('admin_again_send_none');
+  }
+
+  async function startAgain() {
+    const btn = document.getElementById('againSend');
+    const name = document.getElementById('againName').value.trim();
+    if (!name) return document.getElementById('againName').focus();
+    btn.disabled = true;
+    try {
+      const r = await fetch(`/api/admin/${token}/again`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, participants: [...document.querySelectorAll('[data-again]:checked')].map(box => Number(box.dataset.again)) }),
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(errorText(data));
+      location.href = data.adminUrl;
+    } catch (err) {
+      flash('error', err.message);
+      btn.disabled = false;
     }
   }
 

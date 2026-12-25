@@ -13,7 +13,7 @@ Email login and accounts went live on 16 December 2026.
 - Optional end date per round.
 - Avoiding repeat pairs with fingerprints and consent.
 - Reminders to participants before the end date (3 months, 3 weeks, 3 days; each can be switched off).
-- Starting a round again with the same people.
+- Starting a round again with the same people (built, goes live with the next push).
 - Then keep only a small record after a month, and give people full control over what is kept and for how long.
 - Exclusions (who mustn't draw whom): entered by the organiser and copied to the next round.
 - Admin overview of all rounds.

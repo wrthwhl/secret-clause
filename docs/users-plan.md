@@ -118,12 +118,13 @@ For now the whole round is kept 13 months. To weigh:
   month and pages for a trimmed round. Contact details are what people are likely to mind most. Later, rework
   privacy, automatic deletion and the like so that people have full control.
 
-## Starting a round again (draft, 25 December 2026, not agreed)
+## Starting a round again (agreed and built 25 December 2026, not live yet)
 
 - "Start again with the same people" on the organiser page of a drawn round.
 - One screen: the name (filled in), everyone ticked; untick to leave someone out. Then create and send.
 - Copied: names, email or phone, language, invite mode. Not copied: results, join links, message history.
 - Not offered: people who declined or said "This isn't me".
+- SMS in the new round stays on only if an app admin is the one starting it.
 - Everyone gets an invitation and takes part only by accepting. The organiser, if taking part, is in at once.
 - Without SMS, people with only a phone number can't be invited; the screen says who.
 - The old round stays as it is.

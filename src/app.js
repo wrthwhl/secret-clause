@@ -44,8 +44,9 @@ const cleanLang = (lang) => (['de', 'en'].includes(lang) ? lang : null);
 
 // The messages, as SMS and as email. The SMS are German only.
 const messages = {
-  invite: (draw, acceptUrl, lang) => ({
-    sms: inviteMessage(draw.owner_name, draw.name, acceptUrl), email: inviteEmail(draw.owner_name, draw.name, acceptUrl, lang),
+  invite: (draw, acceptUrl, lang, again = false) => ({
+    sms: inviteMessage(draw.owner_name, draw.name, acceptUrl, !!again),
+    email: inviteEmail(draw.owner_name, draw.name, acceptUrl, lang, !!again),
   }),
   assignment: (draw, viewUrl, lang) => ({ sms: assignmentMessage(draw.name, viewUrl), email: assignmentEmail(draw.name, viewUrl, lang) }),
   otp: (code, lang) => ({ sms: otpMessage(code), email: otpEmail(code, lang) }),
@@ -569,10 +570,75 @@ app.get('/api/admin/:token', async (req, res) => {
     smsEnabled: smsEnabled(),
     isAppAdmin: loginIsAdmin(login),
     loggedIn: !!login,
+    // Starting the round again: for its organiser, once drawn. againSms: whether the new round could send SMS.
+    canStartAgain: !!draw.drawn_at && ownsRound(login, draw),
+    againSms: newRoundSms(login, draw),
+    // Whose row is the organiser's own: they are in at once in a new round.
+    myIds: login ? participants.filter(p => hasAddress(login, p.phone)).map(p => p.id) : [],
     myViewUrl: mine ? roundUrl(draw.slug) : null,
     myName: mine?.name ?? null,
     myReceiver,
   });
+});
+
+const ownsRound = (login, draw) => !!login && Number(draw.owner_user_id) === login.userId;
+// SMS costs money and only app admins switch it on, so a new round keeps the switch only for them.
+const newRoundSms = (login, draw) => smsOn(draw) && loginIsAdmin(login);
+
+// A new round with the people of a drawn one. Everyone is invited again and takes part by accepting; the organiser
+// is in at once. People who declined are left out, and so is anyone who can't be sent an invitation.
+app.post('/api/admin/:token/again', async (req, res) => {
+  const { rows } = await db.execute({ sql: 'SELECT * FROM draws WHERE admin_token = ?', args: [req.params.token] });
+  if (!rows.length) return res.status(404).json({ error: 'Draw not found.' });
+  const old = rows[0];
+  const login = await getLogin(req);
+  if (!ownsRound(login, old)) return res.status(403).json({ error: 'Only the organiser can manage this draw.' });
+  if (!old.drawn_at) return res.status(409).json({ error: 'This round has not been drawn yet.' });
+  if (old.is_test && !loginIsAdmin(login)) return res.status(403).json({ error: 'Only app admins can create test rounds.' });
+  const name = cleanName(req.body.name, 60);
+  if (!name) return res.status(400).json({ error: 'Name is required.' });
+
+  const ids = new Set((Array.isArray(req.body.participants) ? req.body.participants : []).map(Number));
+  const { rows: people } = await db.execute({
+    sql: "SELECT * FROM participants WHERE draw_id = ? AND status <> 'declined' ORDER BY joined_at ASC, id ASC", args: [old.id],
+  });
+  const chosen = people.filter(p => ids.has(Number(p.id)));
+  const sms = newRoundSms(login, old);
+  const copied = chosen.filter(p => old.is_test || hasAddress(login, p.phone) || isEmail(p.phone) || sms);
+  if (!copied.length) return res.status(400).json({ error: 'Choose at least one person.' });
+
+  const slug = nanoid(8).toLowerCase();
+  const adminToken = nanoid(32);
+  await db.batch([
+    { sql: `INSERT INTO draws (name, slug, admin_token, owner_name, is_test, invite_mode, owner_phone, owner_user_id, has_join_links, sms_allowed)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+      args: [name, slug, adminToken, old.owner_name, old.is_test, old.invite_mode, login.address, login.userId, sms ? 1 : 0] },
+    ...copied.map(p => {
+      const me = hasAddress(login, p.phone);
+      return {
+        sql: `INSERT INTO participants (draw_id, name, phone, token, invite_token, status, token_expires_at, lang, invited_again)
+              SELECT id, ?, ?, ?, ?, ?, ?, ?, ? FROM draws WHERE slug = ?`,
+        args: [p.name, p.phone, nanoid(32), me ? null : nanoid(32), me ? 'confirmed' : 'pending', tokenExpiry(), p.lang, me ? 0 : 1, slug],
+      };
+    }),
+  ], 'write');
+
+  const { rows: [draw] } = await db.execute({ sql: 'SELECT * FROM draws WHERE slug = ?', args: [slug] });
+  const { rows: invited } = await db.execute({
+    sql: "SELECT * FROM participants WHERE draw_id = ? AND status = 'pending'", args: [draw.id],
+  });
+  // A failed invitation shows on the new round's page, where it can be sent again.
+  await Promise.allSettled(invited.map(async p => {
+    const acceptUrl = roundLink(slug, p.token);
+    const message = messages.invite(draw, acceptUrl, p.lang, true);
+    if (draw.is_test) {
+      testLog(`Invite SMS to ${p.name} (${p.phone}): ${message.sms}`,
+        { event: 'invite', roundId: draw.id, participant: p, organiser: draw.owner_name, hasTitle: true, hasLink: true });
+    } else {
+      await sendToParticipant(draw, p, message, 'invite');
+    }
+  }));
+  res.json({ adminUrl: adminUrl(slug), adminToken });
 });
 
 // Owner adds a participant
@@ -704,10 +770,10 @@ app.post('/api/admin/:token/participants/:id/resend', async (req, res) => {
 
   const acceptUrl = roundLink(draw.slug, participant.token);
   if (draw.is_test) {
-    testLog(`Resend invite to ${participant.name} (${participant.phone}): ${inviteMessage(draw.owner_name, draw.name, acceptUrl)}`,
+    testLog(`Resend invite to ${participant.name} (${participant.phone}): ${inviteMessage(draw.owner_name, draw.name, acceptUrl, !!participant.invited_again)}`,
       { event: 'resend invite', roundId: draw.id, participant, organiser: draw.owner_name, hasTitle: true, hasLink: true });
   } else {
-    try { await sendToParticipant(draw, participant, messages.invite(draw, acceptUrl, participant.lang), 'invite_resent'); }
+    try { await sendToParticipant(draw, participant, messages.invite(draw, acceptUrl, participant.lang, participant.invited_again), 'invite_resent'); }
     catch (err) { return res.status(smsStatus(err)).json({ error: 'Could not send the message.', code: 'send_failed' }); }
   }
   res.json({ success: true });
@@ -852,7 +918,7 @@ app.post('/api/draws/:slug/check-invite', async (req, res) => {
     testLog(`check-invite resend to ${participant.name} (${normalised}): ${inviteMessage(draw.owner_name, draw.name, acceptUrl)}`,
       { event: 'resend invite (check-invite)', roundId: draw.id, participant, organiser: draw.owner_name, hasTitle: true, hasLink: true });
   } else {
-    try { await sendToParticipant(draw, participant, messages.invite(draw, acceptUrl, participant.lang), 'check_invite', clientIp(req)); }
+    try { await sendToParticipant(draw, participant, messages.invite(draw, acceptUrl, participant.lang, participant.invited_again), 'check_invite', clientIp(req)); }
     catch (err) { return res.status(smsStatus(err)).json({ error: 'Could not send the message.', code: 'send_failed' }); }
   }
   return res.json({ status: 'sent' });

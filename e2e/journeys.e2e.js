@@ -161,3 +161,29 @@ test('the organiser page offers the pictures to download in its language', async
   const [download] = await Promise.all([organiser.waitForEvent('download'), organiser.locator('.card-grid a').nth(1).click()]);
   expect(download.suggestedFilename()).toBe('secret-clause-2.jpg');
 });
+
+test('a drawn round starts again with the same people', async ({ person }) => {
+  const organiser = await person({ viewport: { width: 390, height: 844 } });
+  await createRound(organiser, { name: 'Family' });
+  const url = await createLink(organiser, 'Family chat');
+  const people = [];
+  for (const name of ['Anna', 'Bea', 'Carl']) {
+    const page = await person();
+    people.push({ name, page, phone: await join(page, url, name) });
+  }
+  await draw(organiser);
+  await organiser.reload();
+
+  await organiser.getByRole('button', { name: 'Start again with the same people' }).click();
+  await organiser.locator('#againName').fill('Family, next time');
+  await organiser.getByRole('checkbox', { name: /Carl/ }).uncheck();
+  if (process.env.AGAIN_SHOT) await organiser.screenshot({ path: process.env.AGAIN_SHOT, fullPage: true });
+  await organiser.getByRole('button', { name: 'Create round and send 2 invitations' }).click();
+
+  await expect(organiser.locator('#mainCard')).toContainText('Family, next time');
+  await expect(organiser.locator('.person-name')).toHaveText(['Anna', 'Bea']);
+  const anna = people[0];
+  await anna.page.goto(await link(anna.phone, /invites you to "Family, next time" again[\s\S]*?(http\S+)/));
+  await anna.page.getByRole('button', { name: 'Accept invitation' }).click();
+  await expect(anna.page.locator('#mainCard')).toContainText("You're in!");
+});

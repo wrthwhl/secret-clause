@@ -38,7 +38,9 @@ export function otpMessage(code) {
   return `Dein Secret-Clause-Code: ${code}. Er gilt 10 Minuten.`;
 }
 
-export function inviteMessage(ownerName, drawName, acceptUrl) {
+// again: invited to a new round with the people of an earlier one.
+export function inviteMessage(ownerName, drawName, acceptUrl, again = false) {
+  if (again) return `${ownerName} lädt dich wieder zur Wichtelrunde „${drawName}" ein. Einladung annehmen: ${acceptUrl}`;
   return `🎄 ${ownerName} hat dich zur Wichtelrunde „${drawName}" eingeladen. Einladung annehmen: ${acceptUrl}`;
 }
 

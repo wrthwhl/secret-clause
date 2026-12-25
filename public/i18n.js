@@ -326,6 +326,15 @@
       account_usage_sms_off: "SMS is switched off for the whole app (SMS_ENABLED).",
       admin_sms_switch: "Send SMS in this round",
       admin_sms_switch_hint: "Only app admins see this. Without it, this round uses email only.",
+      admin_again_btn: "Start again with the same people",
+      admin_again_title: "New round with the same people",
+      admin_again_name: "Round name",
+      admin_again_note: "Everyone ticked gets an invitation and takes part only if they accept. Your earlier round stays as it is.",
+      admin_again_send: "Create round and send {n} invitations",
+      admin_again_send_one: "Create round and send 1 invitation",
+      admin_again_send_none: "Create round",
+      admin_again_no_sms: "{name} can't be invited: this round can't send SMS.",
+      admin_again_cancel: "Cancel",
     },
 
     de: {
@@ -654,6 +663,15 @@
       account_usage_sms_off: "SMS ist für die ganze App ausgeschaltet (SMS_ENABLED).",
       admin_sms_switch: "In dieser Runde SMS verschicken",
       admin_sms_switch_hint: "Nur App-Admins sehen das. Ohne bleibt es in dieser Runde bei E-Mail.",
+      admin_again_btn: "Mit denselben Leuten neu starten",
+      admin_again_title: "Neue Runde mit denselben Leuten",
+      admin_again_name: "Name der Runde",
+      admin_again_note: "Alle Ausgewählten bekommen eine Einladung und sind nur dabei, wenn sie annehmen. Die bisherige Runde bleibt, wie sie ist.",
+      admin_again_send: "Runde erstellen und {n} Einladungen senden",
+      admin_again_send_one: "Runde erstellen und 1 Einladung senden",
+      admin_again_send_none: "Runde erstellen",
+      admin_again_no_sms: "{name} kann nicht eingeladen werden: Diese Runde kann keine SMS senden.",
+      admin_again_cancel: "Abbrechen",
     },
   };
 
