@@ -110,10 +110,13 @@ For now the whole round is kept 13 months. To weigh:
 
 - **A. Everything, 13 months** (current): simplest; keeps who gave to whom and all contacts.
 - **B. A small record** (suggested): after one month, delete everything except the round's name, the organiser,
-  participants' names and contacts, and exclusions, for 13 months. Repeats are still avoided by the fingerprints.
+  participants' names and contacts, for 13 months. Repeats are still avoided by the fingerprints.
 - **C. Organiser only:** keep the round's name and the organiser's contact; people join again by link.
 - **D. Nothing on the server:** the organiser gets the list to keep (file or link) and can start again from it.
 - With B, participants could also remove themselves from the record.
+- **Decided 25 December 2026:** A first (what happens today), then B: B is A plus trimming the round after a
+  month and pages for a trimmed round. Contact details are what people are likely to mind most. Later, rework
+  privacy, automatic deletion and the like so that people have full control.
 
 ## Going live
 
