@@ -118,7 +118,7 @@ For now the whole round is kept 13 months. To weigh:
   month and pages for a trimmed round. Contact details are what people are likely to mind most. Later, rework
   privacy, automatic deletion and the like so that people have full control.
 
-## Starting a round again (agreed and built 25 December 2026, not live yet)
+## Starting a round again (live since 25 December 2026)
 
 - "Start again with the same people" on the organiser page of a drawn round.
 - One screen: the name (filled in), everyone ticked; untick to leave someone out. Then create and send.
