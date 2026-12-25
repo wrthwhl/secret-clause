@@ -70,8 +70,9 @@ without choosing to. Each user has a setting (wording to be agreed in step 4):
 ## How long things are kept (proposal, 8 December 2026)
 
 - **End date, optional:** the organiser may set the date by which all giving should be done, at most 13 months
-  ahead, and change it later. The round is deleted one month after it. Without a date, it's deleted 13 months
-  after the draw, as today. No date is assumed: the app isn't only for Christmas.
+  ahead, and change it later. The round is deleted 13 months after it (decided for now,
+  25 December 2026; was one month, see "Keeping rounds for a follow-up"). Without a date, 13 months after the
+  draw, as today. No date is assumed: the app isn't only for Christmas.
 - The live round gets the end date 24 December 2026.
 - **Avoiding repeats:** at the draw, each pair "giver → receiver" is stored as one keyed hash of both addresses
   (HMAC with a secret kept outside the database, `PAIR_SECRET`; a plain hash isn't enough, as phone numbers
@@ -93,6 +94,26 @@ without choosing to. Each user has a setting (wording to be agreed in step 4):
   years for N people (agreed 3 and 8 December 2026), so everyone keeps at least 2 options before other rules.
   3 people: off; 4: 1; 5: 2; 6–7: 3; 8–9: 4; 10 or more: 5.
 - Fingerprints are kept 5 years after their draw, then deleted.
+
+## Reminders about the draw (decided 25 December 2026, not built)
+
+- Participants are reminded of the draw before the end date, because people forget there was one.
+- Defaults: 3 months, 3 weeks and 3 days before. One that would fall before the draw is skipped.
+- Each participant can switch off any one of them or all, and set their own.
+- Needs the optional end date. By email, or SMS where the round allows it.
+- Open: the wording (EN and DE), whether the organiser can switch them off for a round, limits for own reminders,
+  and the daily email limit (three reminders per participant add up).
+
+## Keeping rounds for a follow-up (to review)
+
+For now the whole round is kept 13 months. To weigh:
+
+- **A. Everything, 13 months** (current): simplest; keeps who gave to whom and all contacts.
+- **B. A small record** (suggested): after one month, delete everything except the round's name, the organiser,
+  participants' names and contacts, and exclusions, for 13 months. Repeats are still avoided by the fingerprints.
+- **C. Organiser only:** keep the round's name and the organiser's contact; people join again by link.
+- **D. Nothing on the server:** the organiser gets the list to keep (file or link) and can start again from it.
+- With B, participants could also remove themselves from the record.
 
 ## Going live
 

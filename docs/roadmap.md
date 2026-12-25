@@ -12,6 +12,8 @@ Email login and accounts went live on 16 December 2026.
 - Warning email before an account is deleted.
 - Optional end date per round.
 - Avoiding repeat pairs with fingerprints and consent.
+- Reminders to participants before the end date (3 months, 3 weeks, 3 days; each can be switched off).
+- Starting a round again with the same people.
 - Admin overview of all rounds.
 - **App (PWA):** installable on the home screen, works offline where it can (caching), push notifications
   (e.g. "the draw is done") as a free alternative to email and SMS. Added 10 December 2026.
