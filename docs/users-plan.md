@@ -118,6 +118,29 @@ For now the whole round is kept 13 months. To weigh:
   month and pages for a trimmed round. Contact details are what people are likely to mind most. Later, rework
   privacy, automatic deletion and the like so that people have full control.
 
+## Starting a round again (draft, 25 December 2026, not agreed)
+
+- "Start again with the same people" on the organiser page of a drawn round.
+- One screen: the name (filled in), everyone ticked; untick to leave someone out. Then create and send.
+- Copied: names, email or phone, language, invite mode. Not copied: results, join links, message history.
+- Not offered: people who declined or said "This isn't me".
+- Everyone gets an invitation and takes part only by accepting. The organiser, if taking part, is in at once.
+- Without SMS, people with only a phone number can't be invited; the screen says who.
+- The old round stays as it is.
+
+| | English | Deutsch |
+|---|---|---|
+| Button | Start again with the same people | Mit denselben Leuten neu starten |
+| Title | New round with the same people | Neue Runde mit denselben Leuten |
+| Field | Round name | Name der Runde |
+| Note | Everyone ticked gets an invitation and takes part only if they accept. Your earlier round stays as it is. | Alle Ausgewählten bekommen eine Einladung und sind nur dabei, wenn sie annehmen. Die bisherige Runde bleibt, wie sie ist. |
+| Confirm | Create round and send {n} invitations | Runde erstellen und {n} Einladungen senden |
+| No SMS | {name} can't be invited: this round can't send SMS. | {name} kann nicht eingeladen werden: Diese Runde kann keine SMS senden. |
+| Invitation | {organiser} invites you to "{round}" again. Accept: {link} | {organiser} lädt dich wieder zur Wichtelrunde „{round}“ ein. Einladung annehmen: {link} |
+
+**Exclusions** (with B): the draw code can handle them, but there's no way to enter or store them yet. Once there
+is, "start again" copies them too.
+
 ## Going live
 
 - At the first start, every organiser address and every address with a login becomes a user. Rounds are linked
