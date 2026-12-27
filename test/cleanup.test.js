@@ -39,4 +39,14 @@ describe('deleting old rounds', () => {
     expect(Number(log.n)).toBe(0);
     expect(await deleteOldRounds()).toBe(0);
   });
+
+  it('counts the 13 months from the end date, where there is one', async () => {
+    const endedLately = await round('ended-lately', { created: '-20 months', drawn: '-20 months' });
+    const endedLongAgo = await round('ended-long-ago', { created: '-20 months', drawn: '-20 months' });
+    await db.execute({ sql: "UPDATE draws SET end_date = date('now', '-12 months') WHERE id = ?", args: [endedLately] });
+    await db.execute({ sql: "UPDATE draws SET end_date = date('now', '-14 months') WHERE id = ?", args: [endedLongAgo] });
+    expect(await deleteOldRounds()).toBe(1);
+    expect(await exists(endedLately)).toBe(true);
+    expect(await exists(endedLongAgo)).toBe(false);
+  });
 });

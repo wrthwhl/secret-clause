@@ -7,6 +7,7 @@ import { readFile } from 'fs/promises';
 import { db, tokenExpiry, linkHash, findUser, userFor, addAddress, removeAddress, deleteUser } from './db.js';
 import { nanoid } from 'nanoid';
 import { drawAssignments, isValidDraw } from './draw.js';
+import { isValidEndDate, cleanReminderDays, reminderDays } from './reminders.js';
 import { sendSms, deliveryStatus, RELEASE_CHECK_MESSAGE, assignmentMessage, otpMessage, inviteMessage, addedMessage } from './sms.js';
 import { normaliseAddress, isValidAddress, isEmail } from '../public/address.js';
 import { sendEmail, otpEmail, inviteEmail, assignmentEmail, warningEmail } from './email.js';
@@ -560,6 +561,7 @@ app.get('/api/admin/:token', async (req, res) => {
     inviteMode: draw.invite_mode,
     autoDraw: !!draw.auto_draw,
     drawnAt: draw.drawn_at,
+    endDate: draw.end_date,
     joinLinks: await activeLinks(draw),
     participants: participants.map(p => ({ id: p.id, name: p.name, phone: p.phone, status: p.status, joined_at: p.joined_at, smsLog: smsLogByParticipant[p.id] || [] })),
     joinIssues: draw.drawn_at ? [] : joinIssues.map(i => ({ ...i })),
@@ -859,6 +861,19 @@ app.post('/api/admin/:token/sms', async (req, res) => {
   });
   if (!rowsAffected) return res.status(404).json({ error: 'Draw not found.' });
   res.json({ success: true, smsAllowed: allowed });
+});
+
+// The date all giving should be done; null removes it. Can be changed before and after the draw.
+app.post('/api/admin/:token/end-date', async (req, res) => {
+  const { endDate } = req.body;
+  if (endDate !== null && !isValidEndDate(endDate)) {
+    return res.status(400).json({ error: 'Choose a date in the next 13 months.', code: 'invalid_end_date' });
+  }
+  const { rowsAffected } = await db.execute({
+    sql: 'UPDATE draws SET end_date = ? WHERE admin_token = ?', args: [endDate, req.params.token],
+  });
+  if (!rowsAffected) return res.status(404).json({ error: 'Draw not found.' });
+  res.json({ success: true, endDate });
 });
 
 app.post('/api/admin/:token/draw', async (req, res) => {
@@ -1374,6 +1389,8 @@ app.get('/api/r/:slug', async (req, res) => {
     ownerName: draw.owner_name,
     drawnAt: draw.drawn_at,
     isOwner,
+    endDate: draw.end_date,
+    reminderDays: p ? reminderDays(p.reminder_days) : null,
     adminUrl: isOwner ? adminUrl(draw.slug) : null,
     participant: p ? { name: p.name, status: p.status } : null,
     assignment,
@@ -1391,6 +1408,17 @@ app.post('/api/r/:slug/accept', async (req, res) => {
   });
   if (rowsAffected) await maybeAutoDraw(a.draw.id);
   res.json({ success: true });
+});
+
+// When this participant wants to be reminded, as days before the end date. An empty list: never.
+app.post('/api/r/:slug/reminders', async (req, res) => {
+  const a = await roundAccess(req, req.params.slug);
+  if (a.status !== 200) return res.status(a.status).json({ error: 'No access.' });
+  if (!a.participant) return res.status(403).json({ error: 'No access.' });
+  const days = cleanReminderDays(req.body?.days);
+  if (!days) return res.status(400).json({ error: 'Invalid reminders.' });
+  await db.execute({ sql: 'UPDATE participants SET reminder_days = ? WHERE id = ?', args: [days.join(','), a.participant.id] });
+  res.json({ success: true, days });
 });
 
 // "This isn't me": the invitation reached the wrong person. They lose access, and get no more SMS about the round.

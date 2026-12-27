@@ -93,3 +93,27 @@ describe('starting a round again', () => {
     expect((await again(token, cookie, body)).status).toBe(409);
   });
 });
+
+describe('end date and reminders', () => {
+  it('lets the organiser set and remove the date, and each participant choose their reminders', async () => {
+    const cookie = await login('marco@example.ch');
+    const { token } = await drawnRound(cookie);
+    const set = (endDate) => request(app).post(`/api/admin/${token}/end-date`).send({ endDate });
+    const next = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    expect((await set('2000-01-01')).status).toBe(400);
+    expect((await set(next)).status).toBe(200);
+    expect((await request(app).get(`/api/admin/${token}`)).body.endDate).toBe(next);
+
+    const anna = await login('anna@example.ch');
+    const { rows: [{ slug }] } = await db.execute('SELECT slug FROM draws');
+    const mine = async () => (await request(app).get(`/api/r/${slug}`).set('Cookie', anna)).body;
+    expect(await mine()).toMatchObject({ endDate: next, reminderDays: [90, 21, 3] });
+    const choose = (days) => request(app).post(`/api/r/${slug}/reminders`).set('Cookie', anna).send({ days });
+    expect((await choose([0])).status).toBe(400);
+    expect((await choose([])).status).toBe(200);
+    expect((await mine()).reminderDays).toEqual([]);
+
+    expect((await set(null)).status).toBe(200);
+    expect((await mine()).endDate).toBe(null);
+  });
+});

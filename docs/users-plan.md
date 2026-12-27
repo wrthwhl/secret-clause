@@ -95,12 +95,13 @@ without choosing to. Each user has a setting (wording to be agreed in step 4):
   3 people: off; 4: 1; 5: 2; 6–7: 3; 8–9: 4; 10 or more: 5.
 - Fingerprints are kept 5 years after their draw, then deleted.
 
-## Reminders about the draw (decided 25 December 2026, not built)
+## Reminders about the draw (decided 25 December 2026; storing built 27 December, sending and pages not yet)
 
 - Participants are reminded of the draw before the end date, because people forget there was one.
 - Defaults: 3 months, 3 weeks and 3 days before. One that would fall before the draw is skipped.
 - Each participant can switch off any one of them or all, and set their own.
 - Needs the optional end date. By email, or SMS where the round allows it.
+- A reminder that couldn't go out on its day is sent up to 2 days later. Own reminders: up to 5, 1–365 days before.
 - Open: the wording (EN and DE), whether the organiser can switch them off for a round, limits for own reminders,
   and the daily email limit (three reminders per participant add up).
 

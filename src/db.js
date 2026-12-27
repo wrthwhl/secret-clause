@@ -185,6 +185,10 @@ export async function initDb() {
     `ALTER TABLE owner_sessions ADD COLUMN user_id INTEGER DEFAULT NULL`,
     // 1 = copied from an earlier round: their invitation says "again".
     `ALTER TABLE participants ADD COLUMN invited_again INTEGER NOT NULL DEFAULT 0`,
+    // The date all giving should be done, 'YYYY-MM-DD'. NULL: none set.
+    `ALTER TABLE draws ADD COLUMN end_date TEXT DEFAULT NULL`,
+    // Days before the end date to be reminded, as '90,21,3'. NULL: the defaults; '': none.
+    `ALTER TABLE participants ADD COLUMN reminder_days TEXT DEFAULT NULL`,
   ];
   for (const sql of migrations) {
     try { await db.execute(sql); } catch {}
