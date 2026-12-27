@@ -105,6 +105,24 @@ without choosing to. Each user has a setting (wording to be agreed in step 4):
 - Open: the wording (EN and DE), whether the organiser can switch them off for a round, limits for own reminders,
   and the daily email limit (three reminders per participant add up).
 
+**Wording (draft, 27 December 2026, not agreed)**
+
+| | English | Deutsch |
+|---|---|---|
+| Date field | Gifts by | Geschenke bis |
+| Field hint | Optional. Everyone is reminded before this date. | Freiwillig. Vor diesem Datum werden alle erinnert. |
+| Organiser switch | Remind everyone | Alle erinnern |
+| Remove | Remove date | Datum entfernen |
+| Bad date | Choose a date in the next 13 months. | Wähle ein Datum in den nächsten 13 Monaten. |
+| Participant heading | Remind me | Erinnere mich |
+| Choices | 3 months before · 3 weeks before · 3 days before | 3 Monate vorher · 3 Wochen vorher · 3 Tage vorher |
+| Own reminder | {n} days before | {n} Tage vorher |
+| Add | Add a reminder | Erinnerung hinzufügen |
+| Email subject | Reminder: your gift for "{round}" | Erinnerung: dein Geschenk für „{round}“ |
+| Email | {organiser}'s Secret Santa round "{round}" has been drawn on Secret Clause. Gifts by {date}. See who you're giving to, and change your reminders, here: {link} | Die Wichtelrunde „{round}“ von {organiser} ist auf Secret Clause ausgelost. Geschenke bis {date}. Wen du beschenkst, siehst du hier, und dort änderst du auch deine Erinnerungen: {link} |
+| SMS | | Secret Clause: Erinnerung an die Wichtelrunde „{round}“. Geschenke bis {date}. Wen du beschenkst: {link} |
+| Privacy | Before a round's end date we remind participants by email or SMS. You can switch this off on the round page. A round with an end date is deleted 13 months after it. | Vor dem Enddatum einer Runde erinnern wir alle, die mitmachen, per E-Mail oder SMS. Auf der Seite der Runde kannst du das abstellen. Eine Runde mit Enddatum wird 13 Monate danach gelöscht. |
+
 ## Keeping rounds for a follow-up (to review)
 
 For now the whole round is kept 13 months. To weigh:
