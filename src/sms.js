@@ -34,6 +34,12 @@ export function assignmentMessage(drawName, viewUrl) {
   return `🎅 Secret Clause: Die Auslosung für die Wichtelrunde „${drawName}" ist gemacht. Wen du beschenkst, siehst du hier: ${viewUrl}`;
 }
 
+export function reminderMessage(drawName, endDate, viewUrl) {
+  const date = new Date(`${endDate}T00:00:00Z`)
+    .toLocaleDateString('de-CH', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  return `Secret Clause: Erinnerung an die Wichtelrunde „${drawName}“. Ende der Runde: ${date}. Wen du beschenkst: ${viewUrl}`;
+}
+
 export function otpMessage(code) {
   return `Dein Secret-Clause-Code: ${code}. Er gilt 10 Minuten.`;
 }

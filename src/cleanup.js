@@ -17,6 +17,7 @@ export async function deleteOldRounds() {
     `DELETE FROM owner_sessions WHERE participant_id IN (${people})`,
     `DELETE FROM otps WHERE participant_id IN (${people})`,
     `DELETE FROM sms_log WHERE participant_id IN (${people})`,
+    `DELETE FROM reminders_sent WHERE participant_id IN (${people})`,
     `DELETE FROM assignments WHERE draw_id IN (${old})`,
     `DELETE FROM participants WHERE draw_id IN (${old})`,
     `DELETE FROM sms_blocks WHERE draw_id IN (${old})`,

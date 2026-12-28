@@ -10,9 +10,9 @@ Email login and accounts went live on 16 December 2026.
 - "Your account" on its own page.
 - Hand over or delete a round, with a message to its participants (`docs/users-plan.md`).
 - Warning email before an account is deleted.
-- Optional end date per round.
+- Optional end date per round (built 28 December 2026, not deployed).
 - Avoiding repeat pairs with fingerprints and consent.
-- Reminders to participants before the end date (3 months, 3 weeks, 3 days; each can be switched off).
+- Reminders to participants before the end date (3 months, 3 weeks, 3 days; each can be switched off). Built 28 December 2026, not deployed.
 - Starting a round again with the same people (live since 25 December 2026).
 - Then keep only a small record after a month, and give people full control over what is kept and for how long.
 - Exclusions (who mustn't draw whom): entered by the organiser and copied to the next round.

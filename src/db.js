@@ -126,6 +126,14 @@ export async function initDb() {
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    -- Reminders that went out, so each goes once. A changed end date starts them afresh.
+    CREATE TABLE IF NOT EXISTS reminders_sent (
+      participant_id INTEGER NOT NULL,
+      end_date       TEXT NOT NULL,
+      days           INTEGER NOT NULL,
+      PRIMARY KEY (participant_id, end_date, days)
+    );
+
     CREATE TABLE IF NOT EXISTS owner_otps (
       id         INTEGER PRIMARY KEY AUTOINCREMENT,
       phone      TEXT NOT NULL,
@@ -189,6 +197,7 @@ export async function initDb() {
     `ALTER TABLE draws ADD COLUMN end_date TEXT DEFAULT NULL`,
     // Days before the end date to be reminded, as '90,21,3'. NULL: the defaults; '': none.
     `ALTER TABLE participants ADD COLUMN reminder_days TEXT DEFAULT NULL`,
+    `ALTER TABLE draws ADD COLUMN reminders INTEGER NOT NULL DEFAULT 1`,
   ];
   for (const sql of migrations) {
     try { await db.execute(sql); } catch {}

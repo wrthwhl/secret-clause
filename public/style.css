@@ -124,7 +124,7 @@ body::before {
 
 label { display: block; font-size: 0.82rem; font-weight: 600; color: var(--gold); margin-bottom: 0.3rem; letter-spacing: 0.03em; text-transform: uppercase; }
 
-input[type="text"], input[type="tel"] {
+input[type="text"], input[type="tel"], input[type="date"], input[type="number"] {
   width: 100%;
   padding: 0.65rem 0.85rem;
   border: 1px solid var(--input-border);

@@ -51,6 +51,11 @@ const TEXTS = {
       subject: 'Die Auslosung ist gemacht',
       text: `Die Auslosung für die Wichtelrunde „${round}" ist gemacht. Wen du beschenkst, siehst du hier:\n${link}\n\nPsst, nicht verraten.`,
     }),
+    reminder: (owner, round, date, link) => ({
+      subject: `Erinnerung: dein Geschenk für „${round}“`,
+      text: `Die Wichtelrunde „${round}“ von ${owner} ist auf Secret Clause ausgelost. Die Runde endet am ${date}.\n\n`
+        + `Wen du beschenkst, siehst du hier, und dort änderst du auch deine Erinnerungen:\n${link}`,
+    }),
   },
   en: {
     otp: (code) => ({
@@ -67,13 +72,24 @@ const TEXTS = {
       subject: 'The draw is done',
       text: `The draw for the Secret Santa round "${round}" is done. See who you're giving a present to here:\n${link}\n\nShh, don't tell.`,
     }),
+    reminder: (owner, round, date, link) => ({
+      subject: `Reminder: your gift for "${round}"`,
+      text: `${owner}'s Secret Santa round "${round}" has been drawn on Secret Clause. The round ends on ${date}.\n\n`
+        + `See who you're giving to, and change your reminders, here:\n${link}`,
+    }),
   },
 };
+
+// '2026-12-24' as '24. Dezember 2026' or '24 December 2026'.
+const longDate = (date, lang) => new Date(`${date}T00:00:00Z`)
+  .toLocaleDateString(lang === 'en' ? 'en-GB' : 'de-CH', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 const texts = (lang) => TEXTS[lang] ?? TEXTS.de;
 export const otpEmail = (code, lang) => texts(lang).otp(code);
 export const inviteEmail = (ownerName, drawName, acceptUrl, lang, again = false) => texts(lang).invite(ownerName, drawName, acceptUrl, again);
 export const assignmentEmail = (drawName, viewUrl, lang) => texts(lang).assignment(drawName, viewUrl);
+export const reminderEmail = (ownerName, drawName, endDate, viewUrl, lang) =>
+  texts(lang).reminder(ownerName, drawName, longDate(endDate, lang), viewUrl);
 
 // The warning to the app's admins when emails run low. English only: it goes to the people running the app.
 export function warningEmail({ period, used, max, reservePercent }) {

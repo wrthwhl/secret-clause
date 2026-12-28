@@ -187,3 +187,48 @@ test('a drawn round starts again with the same people', async ({ person }) => {
   await anna.page.getByRole('button', { name: 'Accept invitation' }).click();
   await expect(anna.page.locator('#mainCard')).toContainText("You're in!");
 });
+
+test('the organiser sets an end date, and people choose their reminders', async ({ person }) => {
+  const organiser = await person({ viewport: { width: 390, height: 844 } });
+  await createRound(organiser, { name: 'Family' });
+  const url = await createLink(organiser, 'Family chat');
+  const people = [];
+  for (const name of ['Anna', 'Bea', 'Carl']) {
+    const page = await person({ viewport: { width: 390, height: 844 } });
+    people.push({ name, page, phone: await join(page, url, name) });
+  }
+  const shot = async (page, name) => process.env.SHOTS && page.screenshot({ path: `${process.env.SHOTS}/${name}.png`, fullPage: true });
+  const date = new Date(Date.now() + 150 * 864e5).toISOString().slice(0, 10);
+
+  await organiser.reload();
+  await organiser.locator('#endDate').fill(date);
+  await expect(organiser.getByRole('checkbox', { name: 'Remind everyone' })).toBeChecked();
+  await shot(organiser, 'organiser');
+  await draw(organiser);
+  await organiser.reload();
+  await expect(organiser.locator('#endDate')).toHaveValue(date);
+  await shot(organiser, 'organiser-drawn');
+
+  const { page } = people[0];
+  await page.goto(organiser.url().replace(/\/admin$/, ''));
+  const card = page.locator('#remindCard');
+  await card.getByRole('checkbox', { name: '3 months before' }).uncheck();
+  await card.getByRole('spinbutton').fill('10');
+  await card.getByRole('button', { name: 'Add a reminder' }).click();
+  await expect(card.getByRole('checkbox', { name: '10 days before' })).toBeChecked();
+  await page.waitForLoadState('networkidle'); // saved
+  await page.reload();
+  await expect(card.getByRole('checkbox', { name: '3 months before' })).not.toBeChecked();
+  await expect(card.getByRole('checkbox', { name: '10 days before' })).toBeChecked();
+  await shot(page, 'participant');
+  await page.evaluate(() => localStorage.setItem('sc_lang', 'de'));
+  await page.reload();
+  await expect(card).toContainText('Erinnere mich');
+  await shot(page, 'participant-de');
+
+  await organiser.getByRole('checkbox', { name: 'Remind everyone' }).uncheck();
+  await expect(organiser.locator('#endHint')).not.toContainText('remind');
+  await page.reload();
+  await expect(page.locator('#mainCard')).not.toContainText('Loading');
+  await expect(card).toBeHidden();
+});

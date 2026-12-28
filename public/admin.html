@@ -59,6 +59,9 @@
     .auto-draw:has(input:checked) { background: var(--gold-soft); border-color: var(--gold); }
     .auto-draw input { accent-color: var(--gold); flex-shrink: 0; margin-top: 0.15rem; width: auto; }
     .auto-draw .hint { display: block; color: var(--muted); font-size: 0.75rem; margin-top: 0.15rem; }
+    .end-date { margin-top: 1.25rem; }
+    .end-date .auto-draw { margin-top: 0.6rem; }
+    .end-hint { font-size: 0.75rem; color: var(--muted); margin-top: 0.35rem; }
     .quiet-link { margin-top: 1rem; }
     .quiet-link > div { margin-bottom: 0 !important; }
     .quiet-link label { color: var(--muted); }
@@ -328,6 +331,7 @@
           <span>${t('auto_draw_label')}<span class="hint">${t('auto_draw_hint')}</span></span>
         </label>` : ''}
 
+        ${renderEndDate(data)}
         <div class="divider" style="margin-top:1rem"></div>
         <div style="margin-top:1rem">
           <button class="btn ${missing.length ? 'btn-ghost' : 'btn-primary'}" id="drawBtn" style="width:100%" onclick="draw()"
@@ -346,6 +350,7 @@
           <p style="color:var(--muted);font-size:0.8rem;margin-top:0.3rem">${data.isTest ? '' : t('admin_private')}</p>
         </div>
         <div id="addMsg"></div>
+        ${data.isTest ? '' : renderEndDate(data)}
         ${data.testLog?.length ? `
         <div style="margin-top:0.75rem">
           <p style="font-size:0.82rem;color:var(--muted);margin-bottom:0.5rem">${t('admin_test_assignments')}</p>
@@ -370,6 +375,62 @@
       document.getElementById('addName').addEventListener('keydown', e => { if (e.key === 'Enter') addParticipant(); });
       document.getElementById('addPhone').addEventListener('keydown', e => { if (e.key === 'Enter') addParticipant(); });
     }
+  }
+
+  // The date the giving is done by, and whether everyone is reminded before it.
+  const endHint = (data) => t(data.reminders ? 'admin_end_hint' : 'admin_end_hint_off');
+
+  function renderEndDate(data) {
+    const day = (offset) => new Date(Date.now() + offset * 864e5).toISOString().slice(0, 10);
+    return `
+      <div class="end-date">
+        <label for="endDate">${t('admin_end_label')}</label>
+        <input type="date" id="endDate" value="${esc(data.endDate || '')}" min="${day(1)}" max="${day(396)}" onchange="setEndDate(this.value)">
+        <p class="end-hint" id="endHint">${endHint(data)}</p>
+        <div id="endExtra" ${data.endDate ? '' : 'hidden'}>
+          <label class="auto-draw">
+            <input type="checkbox" id="remindAll" ${data.reminders ? 'checked' : ''} onchange="setReminders(this)">
+            <span>${t('admin_remind_all')}</span>
+          </label>
+          <p style="margin-top:0.4rem"><button type="button" class="text-btn" onclick="setEndDate(null)">${t('admin_end_remove')}</button></p>
+        </div>
+        <div id="endMsg"></div>
+      </div>`;
+  }
+
+  async function postRound(path, body) {
+    const msg = document.getElementById('endMsg');
+    msg.className = '';
+    msg.textContent = '';
+    try {
+      const r = await fetch(`/api/admin/${token}/${path}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(errorText(data));
+      return true;
+    } catch (err) {
+      msg.className = 'msg msg-error';
+      msg.textContent = err.message;
+      return false;
+    }
+  }
+
+  async function setEndDate(value) {
+    // While a date is being typed the field reports years like 0002; clearing it is what "Remove date" is for.
+    if (value !== null && (!value || value < '2000')) return;
+    if (!await postRound('end-date', { endDate: value })) return;
+    drawData.endDate = value;
+    if (value === null) document.getElementById('endDate').value = '';
+    document.getElementById('endExtra').hidden = !value;
+  }
+
+  async function setReminders(box) {
+    box.disabled = true;
+    if (await postRound('reminders', { enabled: box.checked })) drawData.reminders = box.checked;
+    else box.checked = !box.checked;
+    box.disabled = false;
+    document.getElementById('endHint').textContent = endHint(drawData);
   }
 
   // A new round with the same people: choose who to invite, then create it and go there.
@@ -459,7 +520,7 @@
     if (notify) return notifyParticipant(notify.dataset.notifyId, notify.dataset.notifyName);
   });
 
-  const SMS_ICONS = { invite: 'mail', invite_resent: 'resend', check_invite: 'userCheck', added: 'plus', assignment: 'gift', assignment_resent: 'resend', otp: 'eye', otp_blocked: 'clock' };
+  const SMS_ICONS = { invite: 'mail', invite_resent: 'resend', check_invite: 'userCheck', added: 'plus', assignment: 'gift', assignment_resent: 'resend', otp: 'eye', otp_blocked: 'clock', reminder: 'clock' };
 
   function relativeTime(d) {
     const rtf = new Intl.RelativeTimeFormat(getLang(), { numeric: 'auto' });

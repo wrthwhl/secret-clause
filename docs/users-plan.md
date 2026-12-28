@@ -73,7 +73,6 @@ without choosing to. Each user has a setting (wording to be agreed in step 4):
   ahead, and change it later. The round is deleted 13 months after it (decided for now,
   25 December 2026; was one month, see "Keeping rounds for a follow-up"). Without a date, 13 months after the
   draw, as today. No date is assumed: the app isn't only for Christmas.
-- The live round gets the end date 24 December 2026.
 - **Avoiding repeats:** at the draw, each pair "giver → receiver" is stored as one keyed hash of both addresses
   (HMAC with a secret kept outside the database, `PAIR_SECRET`; a plain hash isn't enough, as phone numbers
   are few enough to try them all). With accounts, one hash for every combination of the two people's addresses
@@ -95,33 +94,16 @@ without choosing to. Each user has a setting (wording to be agreed in step 4):
   3 people: off; 4: 1; 5: 2; 6–7: 3; 8–9: 4; 10 or more: 5.
 - Fingerprints are kept 5 years after their draw, then deleted.
 
-## Reminders about the draw (decided 25 December 2026; storing built 27 December, sending and pages not yet)
+## Reminders about the draw (decided 25 December 2026, built 28 December 2026)
 
 - Participants are reminded of the draw before the end date, because people forget there was one.
 - Defaults: 3 months, 3 weeks and 3 days before. One that would fall before the draw is skipped.
-- Each participant can switch off any one of them or all, and set their own.
-- Needs the optional end date. By email, or SMS where the round allows it.
-- A reminder that couldn't go out on its day is sent up to 2 days later. Own reminders: up to 5, 1–365 days before.
-- Open: the wording (EN and DE), whether the organiser can switch them off for a round, limits for own reminders,
-  and the daily email limit (three reminders per participant add up).
-
-**Wording (draft, 27 December 2026, not agreed)**
-
-| | English | Deutsch |
-|---|---|---|
-| Date field | Gifts by | Geschenke bis |
-| Field hint | Optional. Everyone is reminded before this date. | Freiwillig. Vor diesem Datum werden alle erinnert. |
-| Organiser switch | Remind everyone | Alle erinnern |
-| Remove | Remove date | Datum entfernen |
-| Bad date | Choose a date in the next 13 months. | Wähle ein Datum in den nächsten 13 Monaten. |
-| Participant heading | Remind me | Erinnere mich |
-| Choices | 3 months before · 3 weeks before · 3 days before | 3 Monate vorher · 3 Wochen vorher · 3 Tage vorher |
-| Own reminder | {n} days before | {n} Tage vorher |
-| Add | Add a reminder | Erinnerung hinzufügen |
-| Email subject | Reminder: your gift for "{round}" | Erinnerung: dein Geschenk für „{round}“ |
-| Email | {organiser}'s Secret Santa round "{round}" has been drawn on Secret Clause. Gifts by {date}. See who you're giving to, and change your reminders, here: {link} | Die Wichtelrunde „{round}“ von {organiser} ist auf Secret Clause ausgelost. Geschenke bis {date}. Wen du beschenkst, siehst du hier, und dort änderst du auch deine Erinnerungen: {link} |
-| SMS | | Secret Clause: Erinnerung an die Wichtelrunde „{round}“. Geschenke bis {date}. Wen du beschenkst: {link} |
-| Privacy | Before a round's end date we remind participants by email or SMS. You can switch this off on the round page. A round with an end date is deleted 13 months after it. | Vor dem Enddatum einer Runde erinnern wir alle, die mitmachen, per E-Mail oder SMS. Auf der Seite der Runde kannst du das abstellen. Eine Runde mit Enddatum wird 13 Monate danach gelöscht. |
+- Each participant can switch off any one of them or all, and set their own (up to 5, 1–365 days before).
+- The organiser can switch them off for the whole round ("Remind everyone", on by default).
+- Needs the optional end date. By email, or SMS where the round allows it. Never names who you give to.
+- Sent once a day at 07:00 UTC (`api/reminders.js`). One that couldn't go out is sent up to 2 days later.
+- They count against the email limits like invitations, so the share kept for draw results isn't used.
+- A new round started from a drawn one keeps each person's choice, not the end date.
 
 ## Keeping rounds for a follow-up (to review)
 

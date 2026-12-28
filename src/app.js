@@ -7,10 +7,10 @@ import { readFile } from 'fs/promises';
 import { db, tokenExpiry, linkHash, findUser, userFor, addAddress, removeAddress, deleteUser } from './db.js';
 import { nanoid } from 'nanoid';
 import { drawAssignments, isValidDraw } from './draw.js';
-import { isValidEndDate, cleanReminderDays, reminderDays } from './reminders.js';
-import { sendSms, deliveryStatus, RELEASE_CHECK_MESSAGE, assignmentMessage, otpMessage, inviteMessage, addedMessage } from './sms.js';
+import { isValidEndDate, cleanReminderDays, reminderDays, dueReminder, today } from './reminders.js';
+import { sendSms, deliveryStatus, RELEASE_CHECK_MESSAGE, assignmentMessage, otpMessage, inviteMessage, addedMessage, reminderMessage } from './sms.js';
 import { normaliseAddress, isValidAddress, isEmail } from '../public/address.js';
-import { sendEmail, otpEmail, inviteEmail, assignmentEmail, warningEmail } from './email.js';
+import { sendEmail, otpEmail, inviteEmail, assignmentEmail, reminderEmail, warningEmail } from './email.js';
 import { takeSmsSlot, clientIp, SmsLimitError, unlinkSmsSlot, linkCounts, usage } from './sms-limits.js';
 import { maskName, maskAddress } from './mask.js';
 import { adminEmails } from './admins.js';
@@ -50,6 +50,10 @@ const messages = {
     email: inviteEmail(draw.owner_name, draw.name, acceptUrl, lang, !!again),
   }),
   assignment: (draw, viewUrl, lang) => ({ sms: assignmentMessage(draw.name, viewUrl), email: assignmentEmail(draw.name, viewUrl, lang) }),
+  reminder: (draw, viewUrl, lang) => ({
+    sms: reminderMessage(draw.name, draw.end_date, viewUrl),
+    email: reminderEmail(draw.owner_name, draw.name, draw.end_date, viewUrl, lang),
+  }),
   otp: (code, lang) => ({ sms: otpMessage(code), email: otpEmail(code, lang) }),
 };
 
@@ -562,6 +566,7 @@ app.get('/api/admin/:token', async (req, res) => {
     autoDraw: !!draw.auto_draw,
     drawnAt: draw.drawn_at,
     endDate: draw.end_date,
+    reminders: !!draw.reminders,
     joinLinks: await activeLinks(draw),
     participants: participants.map(p => ({ id: p.id, name: p.name, phone: p.phone, status: p.status, joined_at: p.joined_at, smsLog: smsLogByParticipant[p.id] || [] })),
     joinIssues: draw.drawn_at ? [] : joinIssues.map(i => ({ ...i })),
@@ -618,9 +623,9 @@ app.post('/api/admin/:token/again', async (req, res) => {
     ...copied.map(p => {
       const me = hasAddress(login, p.phone);
       return {
-        sql: `INSERT INTO participants (draw_id, name, phone, token, invite_token, status, token_expires_at, lang, invited_again)
-              SELECT id, ?, ?, ?, ?, ?, ?, ?, ? FROM draws WHERE slug = ?`,
-        args: [p.name, p.phone, nanoid(32), me ? null : nanoid(32), me ? 'confirmed' : 'pending', tokenExpiry(), p.lang, me ? 0 : 1, slug],
+        sql: `INSERT INTO participants (draw_id, name, phone, token, invite_token, status, token_expires_at, lang, invited_again, reminder_days)
+              SELECT id, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM draws WHERE slug = ?`,
+        args: [p.name, p.phone, nanoid(32), me ? null : nanoid(32), me ? 'confirmed' : 'pending', tokenExpiry(), p.lang, me ? 0 : 1, p.reminder_days, slug],
       };
     }),
   ], 'write');
@@ -876,12 +881,57 @@ app.post('/api/admin/:token/end-date', async (req, res) => {
   res.json({ success: true, endDate });
 });
 
+// Whether the round's people are reminded before its end date.
+app.post('/api/admin/:token/reminders', async (req, res) => {
+  const { enabled } = req.body;
+  if (typeof enabled !== 'boolean') return res.status(400).json({ error: 'enabled must be true or false.' });
+  const { rowsAffected } = await db.execute({
+    sql: 'UPDATE draws SET reminders = ? WHERE admin_token = ?', args: [enabled ? 1 : 0, req.params.token],
+  });
+  if (!rowsAffected) return res.status(404).json({ error: 'Draw not found.' });
+  res.json({ success: true, reminders: enabled });
+});
+
 app.post('/api/admin/:token/draw', async (req, res) => {
   const { rows } = await db.execute({ sql: 'SELECT * FROM draws WHERE admin_token = ?', args: [req.params.token] });
   if (!rows.length) return res.status(404).json({ error: 'Draw not found.' });
   const { status, ...body } = await runDraw(rows[0]);
   res.status(status).json(body);
 });
+
+// Sends the reminders due today. Run once a day (api/reminders.js). Returns how many went out.
+export async function sendReminders(now = new Date()) {
+  const { rows } = await db.execute({
+    sql: `SELECT p.id, p.draw_id, p.phone, p.token, p.token_expires_at, p.lang, p.reminder_days,
+                 d.name, d.slug, d.owner_name, d.end_date, d.drawn_at, d.sms_allowed
+          FROM participants p JOIN draws d ON d.id = p.draw_id
+          WHERE p.status = 'confirmed' AND d.reminders = 1 AND d.is_test = 0 AND d.drawn_at IS NOT NULL AND d.end_date > ?`,
+    args: [today(now)],
+  });
+  const due = rows
+    .map(p => ({ p, days: dueReminder({ endDate: p.end_date, drawnAt: p.drawn_at, days: reminderDays(p.reminder_days), now }) }))
+    .filter(({ p, days }) => days && (isEmail(p.phone) || smsOn(p)));
+
+  let sent = 0;
+  const send = async ({ p, days }) => {
+    // Noted before sending, so a second run can't send it twice; taken back if it didn't go out.
+    const key = [p.id, p.end_date, days];
+    const { rowsAffected } = await db.execute({ sql: 'INSERT OR IGNORE INTO reminders_sent (participant_id, end_date, days) VALUES (?, ?, ?)', args: key });
+    if (!rowsAffected) return;
+    // Links last a year from joining; the one in the reminder must work until a month after the end date.
+    const until = new Date(Date.parse(`${p.end_date}T00:00:00Z`) + 30 * 24 * 60 * 60 * 1000).toISOString();
+    if (p.token_expires_at < until) await db.execute({ sql: 'UPDATE participants SET token_expires_at = ? WHERE id = ?', args: [until, p.id] });
+    try {
+      await sendToParticipant(p, p, messages.reminder(p, roundLink(p.slug, p.token), p.lang), 'reminder');
+      sent++;
+    } catch (err) {
+      await db.execute({ sql: 'DELETE FROM reminders_sent WHERE participant_id = ? AND end_date = ? AND days = ?', args: key });
+    }
+  };
+  // A few at a time: quick enough for a scheduled function, without running into Resend's rate limit.
+  for (let i = 0; i < due.length; i += 4) await Promise.all(due.slice(i, i + 4).map(send));
+  return sent;
+}
 
 // ── Participants / Join ────────────────────────────────────────────────────
 
@@ -1390,6 +1440,7 @@ app.get('/api/r/:slug', async (req, res) => {
     drawnAt: draw.drawn_at,
     isOwner,
     endDate: draw.end_date,
+    reminders: !!draw.reminders,
     reminderDays: p ? reminderDays(p.reminder_days) : null,
     adminUrl: isOwner ? adminUrl(draw.slug) : null,
     participant: p ? { name: p.name, status: p.status } : null,

@@ -30,6 +30,12 @@
     .center { text-align: center; padding: 0.75rem 0; }
     .big-icon { display: flex; justify-content: center; }
     .round-name { font-family: 'Playfair Display', serif; font-size: 1.4rem; color: var(--green); }
+    .remind-title { font-weight: 600; color: var(--gold); }
+    .remind-choice { display: flex; align-items: center; gap: 0.6rem; min-height: 2rem; margin: 0; text-transform: none; letter-spacing: normal; font-weight: 400; font-size: 0.9rem; color: var(--fg); cursor: pointer; }
+    .remind-choice input { width: auto; margin: 0; accent-color: var(--gold); }
+    .remind-add { display: flex; gap: 0.5rem; margin-top: 0.75rem; }
+    .remind-add input { width: 6rem; margin: 0; }
+    .remind-add button { flex: 1; }
     .muted { color: var(--muted); font-size: 0.875rem; margin-top: 0.5rem; }
     .footer-links { display: flex; justify-content: center; gap: 1rem; flex-wrap: wrap; margin-top: 0.75rem; font-size: 0.82rem; }
     .footer-links a { color: var(--muted); }
@@ -41,6 +47,7 @@
   <div class="card" id="mainCard">
     <div style="text-align:center;color:var(--muted);padding:1rem 0"><span class="spinner"></span> <span data-i18n="loading"></span></div>
   </div>
+  <div class="card" id="remindCard" hidden></div>
   <div class="footer-links" id="footer"></div>
 </div>
 
@@ -71,6 +78,64 @@
       data?.adminUrl && `<a href="${esc(data.adminUrl)}">${t('round_manage')}</a>`,
       data?.loggedIn && `<a href="/draws">${t('view_new_link')}</a>`,
     ].filter(Boolean).join('');
+  }
+
+  // When to be reminded before the round's end date. Every change is saved at once.
+  const PRESETS = [90, 21, 3];
+  const remindCard = document.getElementById('remindCard');
+
+  function renderReminders(data) {
+    const takesPart = data.participant && (data.participant.status === 'confirmed');
+    const today = new Date().toISOString().slice(0, 10);
+    remindCard.hidden = !(takesPart && data.reminders && data.endDate > today);
+    if (remindCard.hidden) return;
+    const date = new Date(`${data.endDate}T00:00:00Z`).toLocaleDateString(getLang() === 'en' ? 'en-GB' : 'de-CH',
+      { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+    const chosen = data.reminderDays;
+    const own = chosen.filter(d => !PRESETS.includes(d));
+    const row = (days) => `
+      <label class="remind-choice">
+        <input type="checkbox" data-days="${days}" ${chosen.includes(days) ? 'checked' : ''}>
+        <span>${PRESETS.includes(days) ? t('remind_' + days) : t('remind_days').replace('{n}', days)}</span>
+      </label>`;
+    remindCard.innerHTML = `
+      <p class="remind-title">${t('remind_title')}</p>
+      <p class="muted" style="margin:0.2rem 0 0.6rem">${t('remind_end').replace('{date}', date)}</p>
+      ${[...PRESETS, ...own].sort((a, b) => b - a).map(row).join('')}
+      ${chosen.length < 5 ? `
+        <form class="remind-add">
+          <input type="number" min="1" max="365" required inputmode="numeric" placeholder="${t('remind_days_ph')}" aria-label="${t('remind_days_ph')}">
+          <button class="btn btn-ghost">${t('remind_add')}</button>
+        </form>` : ''}
+      <div id="remindMsg"></div>`;
+    remindCard.querySelectorAll('[data-days]').forEach(box => box.addEventListener('change', () => {
+      const days = Number(box.dataset.days);
+      saveReminders(data, box.checked ? [...data.reminderDays, days] : data.reminderDays.filter(d => d !== days));
+    }));
+    const form = remindCard.querySelector('form');
+    if (form) form.onsubmit = (e) => {
+      e.preventDefault();
+      saveReminders(data, [...data.reminderDays, Number(form.querySelector('input').value)]);
+    };
+  }
+
+  // Shown at once and saved one after the other, so quick changes can't overwrite each other.
+  let saving = Promise.resolve();
+  function saveReminders(data, days) {
+    data.reminderDays = [...new Set(days)].sort((a, b) => b - a);
+    renderReminders(data);
+    const body = JSON.stringify({ days: data.reminderDays });
+    saving = saving.then(async () => {
+      const r = await fetch(`/api/r/${encodeURIComponent(slug)}/reminders`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
+      }).catch(() => null);
+      if (r?.ok) return;
+      await load(); // show what is really saved
+      const msg = document.getElementById('remindMsg');
+      if (!msg) return; // logged out meanwhile: load() shows the login
+      msg.className = 'msg msg-error';
+      msg.textContent = t('remind_failed');
+    });
   }
 
   function renderSignIn(name, notice) {
@@ -140,6 +205,7 @@
   }
 
   async function load(notice) {
+    remindCard.hidden = true;
     const r = await fetch(`/api/r/${encodeURIComponent(slug)}`);
     const data = await r.json().catch(() => ({}));
     if (r.status === 404) { card.innerHTML = `<p class="center muted">${t('draw_not_found')}</p>`; footer(null); return; }
@@ -163,6 +229,7 @@
     footer(data);
     const p = data.participant;
     if (!p) return location.replace(data.adminUrl); // organiser who doesn't take part
+    renderReminders(data);
     if (data.assignment) return renderAssignment(data);
     if (p.status === 'pending' && !data.drawnAt) return renderInvitation(data);
     if (p.status === 'pending') return renderStatus(iconRing('clock'), t('my_draws_p_missed'), '', data.name);
